@@ -31,7 +31,16 @@ _TILEJSON = (
 
 
 def upgrade() -> None:
-    op.execute("CREATE SCHEMA IF NOT EXISTS reference")
+    # db-bootstrap (docker-compose) pre-creates the schema; app_user cannot create it itself.
+    op.execute(
+        """
+        DO $$ BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'reference') THEN
+                CREATE SCHEMA reference;
+            END IF;
+        END $$
+        """
+    )
     op.execute(
         """
         CREATE TABLE reference.ramsar (

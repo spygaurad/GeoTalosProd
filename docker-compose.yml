@@ -44,17 +44,17 @@ x-app-build: &app-build
 # ── Shared environment for all app services ───────────────────────────────────
 x-app-env: &app-env
   # Application DB (asyncpg — RLS enforced via app_user)
-  APP_DATABASE_URL: postgresql+asyncpg://app_user:${APP_USER_PASSWORD:-app_pass}@app-db:5432/geoplat
+  APP_DATABASE_URL: postgresql+asyncpg://app_user:${APP_USER_PASSWORD:?set APP_USER_PASSWORD in .env}@app-db:5432/geoplat
   # STAC Catalog DB — write path
-  STAC_DATABASE_URL: postgresql+asyncpg://pgstac_ingest:${STAC_INGEST_PASSWORD:-ingest_pass}@stac-db:5432/pgstac
+  STAC_DATABASE_URL: postgresql+asyncpg://pgstac_ingest:${STAC_INGEST_PASSWORD:?set STAC_INGEST_PASSWORD in .env}@stac-db:5432/pgstac
   # STAC Catalog DB — read-only pool
-  STAC_READ_URL: postgresql+asyncpg://pgstac_read:${STAC_READ_PASSWORD:-read_pass}@stac-db:5432/pgstac
+  STAC_READ_URL: postgresql+asyncpg://pgstac_read:${STAC_READ_PASSWORD:?set STAC_READ_PASSWORD in .env}@stac-db:5432/pgstac
   # STAC Catalog DB — sync psycopg2 DSN for pypgstac inside Celery workers
-  STAC_SYNC_DATABASE_URL: postgresql://pgstac_ingest:${STAC_INGEST_PASSWORD:-ingest_pass}@stac-db:5432/pgstac
+  STAC_SYNC_DATABASE_URL: postgresql://pgstac_ingest:${STAC_INGEST_PASSWORD:?set STAC_INGEST_PASSWORD in .env}@stac-db:5432/pgstac
   # Celery worker DB (psycopg2 sync — BYPASSRLS role)
-  CELERY_DATABASE_URL: postgresql+psycopg2://celery_worker:${CELERY_WORKER_PASSWORD:-celery_pass}@app-db:5432/geoplat
+  CELERY_DATABASE_URL: postgresql+psycopg2://celery_worker:${CELERY_WORKER_PASSWORD:?set CELERY_WORKER_PASSWORD in .env}@app-db:5432/geoplat
   # Broker / result backend
-  REDIS_URL: redis://:${REDIS_PASSWORD:-redis_pass}@redis:6379/0
+  REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}@redis:6379/0
   # Internal service URLs
   STAC_API_URL: http://stac-api:8080
   TITILER_URL: http://titiler:8000
@@ -72,7 +72,7 @@ x-app-env: &app-env
   AWS_ENDPOINT_URL: http://minio:9000
   AWS_REGION: ${AWS_REGION:-us-east-1}
   AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
-  AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin_pass}
+  AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
   # Path-style is required for MinIO. When migrating to AWS S3 in production,
   # set this to "false" (virtual-hosted style) for most regions.
   AWS_S3_FORCE_PATH_STYLE: "true"
@@ -89,7 +89,7 @@ x-app-env: &app-env
   CLERK_FRONTEND_API: ${CLERK_FRONTEND_API:-}
   INTERNAL_API_KEY: ${INTERNAL_API_KEY:-}
   # Security
-  API_KEY_SALT: ${API_KEY_SALT:-changeme_32_byte_hex_string_here}
+  API_KEY_SALT: ${API_KEY_SALT:?set API_KEY_SALT in .env}
   # Runtime
   ENVIRONMENT: ${ENVIRONMENT:-development}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -110,11 +110,11 @@ services:
     environment:
       POSTGRES_DB: geoplat
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${APP_DB_SUPERUSER_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${APP_DB_SUPERUSER_PASSWORD:?set APP_DB_SUPERUSER_PASSWORD in .env}
       # Passed through to the init script so it can set role passwords
-      APP_USER_PASSWORD: ${APP_USER_PASSWORD:-app_pass}
-      CELERY_WORKER_PASSWORD: ${CELERY_WORKER_PASSWORD:-celery_pass}
-      MARTIN_READER_PASSWORD: ${MARTIN_READER_PASSWORD:-martin_pass}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD:?set APP_USER_PASSWORD in .env}
+      CELERY_WORKER_PASSWORD: ${CELERY_WORKER_PASSWORD:?set CELERY_WORKER_PASSWORD in .env}
+      MARTIN_READER_PASSWORD: ${MARTIN_READER_PASSWORD:?set MARTIN_READER_PASSWORD in .env}
     volumes:
       - app-db-data:/var/lib/postgresql/data
       - ./infra/docker/app-db/init:/docker-entrypoint-initdb.d:ro
@@ -134,6 +134,33 @@ services:
       com.awakeforest.service: app-db
       com.awakeforest.role: database
 
+  # Idempotent one-shot run as the DB superuser on every `up`, before migrations.
+  # Gives app_user what migrations need but a plain role lacks (CREATE on the database,
+  # and the `reference` schema) so existing databases need no manual GRANT.
+  db-bootstrap:
+    image: awakeforest/app-db-pgvector:17-3.5
+    container_name: awakeforest-db-bootstrap
+    environment:
+      PGPASSWORD: ${APP_DB_SUPERUSER_PASSWORD:?set APP_DB_SUPERUSER_PASSWORD in .env}
+    entrypoint:
+      - psql
+      - -h
+      - app-db
+      - -U
+      - postgres
+      - -d
+      - geoplat
+      - -v
+      - ON_ERROR_STOP=1
+      - -c
+      - GRANT CREATE ON DATABASE geoplat TO app_user; CREATE SCHEMA IF NOT EXISTS reference AUTHORIZATION app_user;
+    depends_on:
+      app-db:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - awakeforest-backend
+
   app-db-migrate:
     <<: *app-build
     container_name: awakeforest-app-db-migrate
@@ -143,6 +170,8 @@ services:
     depends_on:
       app-db:
         condition: service_healthy
+      db-bootstrap:
+        condition: service_completed_successfully
     restart: "no"
     networks:
       - awakeforest-backend
@@ -154,13 +183,13 @@ services:
     environment:
       POSTGRES_DB: pgstac
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${STAC_DB_SUPERUSER_PASSWORD:-pgstac_admin}
+      POSTGRES_PASSWORD: ${STAC_DB_SUPERUSER_PASSWORD:?set STAC_DB_SUPERUSER_PASSWORD in .env}
       PGUSER: postgres
-      PGPASSWORD: ${STAC_DB_SUPERUSER_PASSWORD:-pgstac_admin}
+      PGPASSWORD: ${STAC_DB_SUPERUSER_PASSWORD:?set STAC_DB_SUPERUSER_PASSWORD in .env}
       PGDATABASE: pgstac
       # Passed through to init script for role creation
-      STAC_INGEST_PASSWORD: ${STAC_INGEST_PASSWORD:-ingest_pass}
-      STAC_READ_PASSWORD: ${STAC_READ_PASSWORD:-read_pass}
+      STAC_INGEST_PASSWORD: ${STAC_INGEST_PASSWORD:?set STAC_INGEST_PASSWORD in .env}
+      STAC_READ_PASSWORD: ${STAC_READ_PASSWORD:?set STAC_READ_PASSWORD in .env}
     volumes:
       - stac-db-data:/var/lib/postgresql/data
       - ./infra/docker/stac-db/init:/docker-entrypoint-initdb.d:ro
@@ -185,7 +214,7 @@ services:
     container_name: awakeforest-stac-db-migrate
     environment:
       <<: *app-env
-      STAC_DB_SUPERUSER_PASSWORD: ${STAC_DB_SUPERUSER_PASSWORD:-pgstac_admin}
+      STAC_DB_SUPERUSER_PASSWORD: ${STAC_DB_SUPERUSER_PASSWORD:?set STAC_DB_SUPERUSER_PASSWORD in .env}
     volumes:
       - ./infra/docker/stac-db/migrate/migrate.py:/migrate.py:ro   # mount the script
     command: python /migrate.py
@@ -207,7 +236,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: pgstac_ingest
-      POSTGRES_PASS: ${STAC_INGEST_PASSWORD:-ingest_pass}
+      POSTGRES_PASS: ${STAC_INGEST_PASSWORD:?set STAC_INGEST_PASSWORD in .env}
       POSTGRES_DBNAME: pgstac
       POSTGRES_HOST_READER: stac-db
       POSTGRES_HOST_WRITER: stac-db
@@ -246,7 +275,7 @@ services:
       --access-logformat '%(h)s %(l)s %(u)s %(t)s "%(r)s" %(s)s %(b)s "%(f)s" "%(a)s" %(D)s'
     environment:
       PGUSER: pgstac_read
-      PGPASSWORD: ${STAC_READ_PASSWORD:-read_pass}
+      PGPASSWORD: ${STAC_READ_PASSWORD:?set STAC_READ_PASSWORD in .env}
       PGDATABASE: pgstac
       PGHOST: stac-db
       PGPORT: 5432
@@ -267,7 +296,7 @@ services:
       CPL_VSIL_CURL_CACHE_SIZE: "${CPL_VSIL_CURL_CACHE_SIZE:-200000000}"
       # MinIO/S3 — boto3 uses AWS_ENDPOINT_URL; GDAL/VSI uses AWS_S3_ENDPOINT (host:port, no protocol)
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
-      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin_pass}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
       AWS_ENDPOINT_URL: http://minio:9000
       AWS_S3_ENDPOINT: minio:9000
       AWS_REGION: ${AWS_REGION:-us-east-1}
@@ -311,13 +340,13 @@ services:
       --appendfsync everysec
       --maxmemory ${REDIS_MAXMEM:-512mb}
       --maxmemory-policy allkeys-lru
-      --requirepass ${REDIS_PASSWORD:-redis_pass}
+      --requirepass ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
     volumes:
       - redis-data:/data
     ports:
       - "${REDIS_PORT:-6379}:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_pass}", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -341,9 +370,9 @@ services:
       --appendonly no
       --maxmemory ${TILE_CACHE_MAXMEM:-256mb}
       --maxmemory-policy allkeys-lru
-      --requirepass ${REDIS_PASSWORD:-redis_pass}
+      --requirepass ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_pass}", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -364,7 +393,7 @@ services:
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_pass}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
       MINIO_REGION: ${AWS_REGION:-us-east-1}
       # Do NOT set MINIO_DOMAIN here. That flag enables virtual-hosted-style routing
       # (bucket.minio:9000), which is the opposite of what we want.
@@ -398,9 +427,8 @@ services:
         condition: service_healthy
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_pass}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
       MINIO_CORS_ALLOW_ORIGIN: ${MINIO_CORS_ALLOW_ORIGIN:-*}
-      MARTIN_TILES_PASSWORD: ${MARTIN_TILES_PASSWORD:-martin_tiles_pass}
     entrypoint: >
       /bin/sh -c "
         set -e
@@ -410,16 +438,8 @@ services:
         mc mb --ignore-existing local/awakeforest-exports
         mc mb --ignore-existing local/awakeforest-jobs
         mc mb --ignore-existing local/org-00000000-0000-0000-0000-000000000001
-        # Public reference layers (PMTiles), read by Martin
+        # Public reference layers (PMTiles), uploaded through the API
         mc mb --ignore-existing local/reference-tiles
-        # Martin gets its own read-only user for that bucket (never the root credentials)
-        echo '{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::reference-tiles/*\"]},{\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\",\"s3:GetBucketLocation\"],\"Resource\":[\"arn:aws:s3:::reference-tiles\"]}]}' > /tmp/reference-tiles-read.json
-
-        mc admin policy create local reference-tiles-read /tmp/reference-tiles-read.json || true
-
-        mc admin user add local martin-tiles $$MARTIN_TILES_PASSWORD || true
-
-        mc admin policy attach local reference-tiles-read --user martin-tiles || true
 
         # ---- APPLY ALL GLOBAL CORS SETTINGS IN ONE SHOT ----
         echo 'Configuring global CORS...'
@@ -456,7 +476,7 @@ services:
     container_name: awakeforest-api
     environment:
       <<: *app-env
-      TILE_CACHE_REDIS_URL: redis://:${REDIS_PASSWORD:-redis_pass}@redis-tiles:6379/0
+      TILE_CACHE_REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}@redis-tiles:6379/0
     extra_hosts:              
       - "host.docker.internal:host-gateway"
     # --reload watches for source changes; remove in staging/production
@@ -700,11 +720,11 @@ services:
     container_name: awakeforest-flower
     environment:
       <<: *app-env
-      FLOWER_BASIC_AUTH: ${FLOWER_USER:-admin}:${FLOWER_PASSWORD:-flower_pass}
+      FLOWER_BASIC_AUTH: ${FLOWER_USER:-admin}:${FLOWER_PASSWORD:?set FLOWER_PASSWORD in .env}
     command: >
       celery -A app.workers.celery_app flower
       --port=5555
-      --broker_api=redis://:${REDIS_PASSWORD:-redis_pass}@redis:6379/0
+      --broker_api=redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}@redis:6379/0
     volumes:
       - .:/app
     ports:
@@ -729,12 +749,8 @@ services:
     environment:
       # Dedicated read-only role (BYPASSRLS, SELECT-only).
       # Never use celery_worker here — it has write access and BYPASSRLS.
-      DATABASE_URL: postgresql://martin_reader:${MARTIN_READER_PASSWORD:-martin_pass}@app-db:5432/geoplat
+      DATABASE_URL: postgresql://martin_reader:${MARTIN_READER_PASSWORD:?set MARTIN_READER_PASSWORD in .env}@app-db:5432/geoplat
       PORT: 3000
-      # Large public reference layers: PMTiles files in the MinIO reference-tiles bucket,
-      # read with a read-only MinIO user (created by minio-setup). Used by config.yaml.
-      MARTIN_TILES_USER: martin-tiles
-      MARTIN_TILES_PASSWORD: ${MARTIN_TILES_PASSWORD:-martin_tiles_pass}
     # Explicit config — prevents auto-discovery from exposing unintended tables.
     command: --config /config.yaml
     volumes:
@@ -753,7 +769,6 @@ services:
       interval: 60s
     networks:
       - awakeforest-backend
-      - awakeforest-storage  # PMTiles in MinIO
     labels:
       com.awakeforest.service: martin
       com.awakeforest.role: tile-server
@@ -799,7 +814,7 @@ services:
       AWS_ENDPOINT_URL: http://minio:9000
       AWS_REGION: ${AWS_REGION:-us-east-1}
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
-      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin_pass}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
       AWS_S3_FORCE_PATH_STYLE: "true"
       S3_BUCKET_PREFIX: ${S3_BUCKET_PREFIX:-org-}
       SAM3_MODEL_PATH: /srv/models/sam3.pt

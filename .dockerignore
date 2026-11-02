@@ -1,0 +1,19 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+
+# Local training output, datasets and tiles: huge, and the dev stack bind-mounts
+# the source tree at /app anyway, so none of it needs to be baked into the images.
+runs/
+data/
+evaluation/
+docs/
+
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+node_modules/
+*.log

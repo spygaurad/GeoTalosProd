@@ -24,6 +24,7 @@ from app.models.project import Project
 from app.models.project_annotation_set import ProjectAnnotationSet
 from app.models.project_dataset import ProjectDataset
 from app.models.style import Style
+from app.models.reference_layer import ReferenceLayer
 from app.models.tile_source import TileSource
 from app.models.user import User
 
@@ -55,6 +56,7 @@ __all__ = [
     "Project",
     "ProjectAnnotationSet",
     "ProjectDataset",
+    "ReferenceLayer",
     "Style",
     "TileSource",
     "User",

@@ -1,28 +1,52 @@
 # Public reference layers
 
 Global, read-only layers shown in the map's "Reference layers" panel. They are the same for
-every organization and are served by Martin through one allowlisted route,
-`GET /api/v1/reference-layers/{name}/tiles/{z}/{x}/{y}.pbf` (`app/api/v1/endpoints/reference_layers.py`).
-Only the layers in `catalog_seed.yaml` are reachable, so the private annotation sources on the
-same Martin cannot be.
+every organization. Tiles come from one route,
+`GET /api/v1/reference-layers/{name}/tiles/{z}/{x}/{y}.pbf` (`app/api/v1/endpoints/reference_layers.py`),
+and `GET /api/v1/reference-layers` lists what is available.
 
 Two ways to serve a layer:
 
-| Kind | Where it lives | Use for | Scripts |
+| Kind | Where it lives | Served by | Use for |
 |---|---|---|---|
-| Small | PostGIS table in the `reference` schema (with a GiST index), served live by a Martin function source | Ramsar | `load_ramsar.sh` |
-| Large | Tippecanoe PMTiles file in the MinIO `reference-tiles` bucket, read by Martin over S3 | everything else | `build.sh`, `upload_pmtiles.sh` |
+| Small | PostGIS table in the `reference` schema (GiST index) | Martin, live. Only the names in `REFERENCE_LAYERS` are ever forwarded to it, so the private annotation sources on the same Martin stay unreachable | Ramsar |
+| Large | Tippecanoe `.pmtiles` file in the MinIO `reference-tiles` bucket, one row in `reference.layers` | The API itself, reading the file with range requests. Adding or hiding a layer needs no restart | everything else |
 
-## The manifest
+## Publish large layers (PMTiles)
 
-`catalog_seed.yaml` has one entry per layer: where the data came from (publisher, URL, version,
-fetch date, SHA-256 of every file, licence, commercial use), what the API tells the UI, the default
-map style and the build settings. The API and the recipes both read it.
-`source_inventory.yaml` records candidate sources that are not built yet.
+Build the files with `build_pmtiles.sh` (below) or take ready-made ones, then publish them. Either:
+
+```bash
+# Local files, from the repo root (no login needed; runs inside the api container)
+docker compose exec api python scripts/reference_layers/ingest_pmtiles.py          # every data/reference-tiles/*.pmtiles
+docker compose exec api python scripts/reference_layers/ingest_pmtiles.py data/reference-tiles/mrds.pmtiles
+```
+
+or over HTTP as a platform admin (`Authorization: Bearer <token>`):
+
+| Call | What it does |
+|---|---|
+| `POST /reference-layers/uploads` `{name,title,filename,file_size,attribution?,license?,source_url?}` | Starts a multipart upload; returns `layer_id`, `part_size`, `total_parts` |
+| `PUT /reference-layers/uploads/{layer_id}/parts/{n}` (raw bytes, `part_size` each, 1-based) | Uploads one part |
+| `POST /reference-layers/uploads/{layer_id}/complete` | Assembles the file, checks it is a vector PMTiles v3 file, publishes the layer. A bad file is rejected (422) and never listed |
+| `DELETE /reference-layers/uploads/{layer_id}` | Aborts an upload |
+| `POST /reference-layers/register` `{name,title,s3_key,...}` | Publishes a `.pmtiles` object already in the bucket |
+| `GET /reference-layers/admin` | Every layer, including hidden and failed ones |
+| `PATCH /reference-layers/{name}` `{title?,description?,attribution?,license?,source_url?,is_active?}` | Edit labels, or hide/show a layer. Files are never deleted |
+
+Title, description and attribution default to the file's own metadata. Layer names are
+`[a-z0-9_]`, 2-63 characters, unique.
+
+Who may call the HTTP endpoints: admins of the organization whose id is in
+`REFERENCE_LAYERS_ADMIN_ORG_ID` (`.env`). While it is empty only `ENVIRONMENT=development` allows any
+org admin; every other environment refuses. The result is visible to every tenant, so keep it to one
+platform organization. Find yours with `select id, name from organizations`.
+
+`upload_pmtiles.sh` only copies files into the bucket with `mc`; publish them afterwards with `POST /register`.
 
 ## Layers and sources
 
-| Martin id | Layer | Kind | Source (download) |
+| Name | Layer | Kind | Source (download) |
 |---|---|---|---|
 | `ramsar` | Ramsar Sites | PostGIS | [RSIS WFS shapefile export](https://rsis.ramsar.org/geoserver/wfs?request=GetFeature&service=wfs&version=1.0.0&typename=ramsar_sdi%3Afeatures_published&outputformat=SHAPE-ZIP), licence [CC BY 4.0](https://www.ramsar.org/licence-information) |
 | `raisg_protected_areas` | Amazon protected areas | PMTiles | [RAISG](https://www.raisg.org/en/maps/), [ArcGIS REST](https://geo.socioambiental.org/webadaptor2/rest/services/raisg/) |
@@ -32,15 +56,25 @@ map style and the build settings. The API and the recipes both read it.
 | `hydrorivers` | HydroRIVERS (South America) | PMTiles | [HydroSHEDS](https://www.hydrosheds.org/products/hydrorivers), [shapefile ZIP](https://data.hydrosheds.org/file/HydroRIVERS/HydroRIVERS_v10_sa_shp.zip) |
 | `mrds` | USGS mineral deposits | PMTiles | [USGS MRDS](https://www.usgs.gov/publications/mineral-resources-data-system-mrds), [mrds-trim.zip](https://mrdata.usgs.gov/mrds/mrds-trim.zip), public domain |
 | `cofopri` | Peru native communities | PMTiles | [GEOCATMIN](https://geocatmin.ingemmet.gob.pe/), [COFOPRI-MINAGRI layer](https://geocatmin.ingemmet.gob.pe/arcgis/rest/services/SERV_OTRAS_FUENTES/MapServer/45) |
-| `osm_roads` | OpenStreetMap roads | PMTiles | [Geofabrik](https://download.geofabrik.de/south-america.html) shapefile packages, nine countries, ODbL |
-| `gadm` | Administrative boundaries | PMTiles | [GADM 4.1](https://gadm.org/download_world.html) world GeoPackage (`gadm/gadm_410-gpkg.zip`), academic and non commercial use only |
-| `population`, `population_density` | Population | PMTiles | [Kontur Population](https://data.humdata.org/organization/kontur) per country, release 2023-11-01 (`kontur_population/kontur_population_<ISO2>_20231101.gpkg.gz`), CC BY 4.0 |
-| `species`, `species_density` | Threatened species records | PMTiles | [GBIF](https://www.gbif.org) occurrence search API, IUCN CR and EN since 2000, snapshot in `gbif_threatened/` (new one: `SNAPSHOT=1 build.sh species`); each record keeps its licence |
 
-Checksums and licences are in `catalog_seed.yaml`. Check each publisher's terms before sharing
-the tiles. Every layer's attribution is stored in its tileset metadata and shown on the map.
+The full list with checksums and licence notes is in `SOURCES.md` and `dataset/README.md` of the
+project workspace. Check each publisher's terms before sharing the tiles. Every layer's
+attribution is stored in its tileset metadata and shown on the map.
 
-## Rebuild a small layer (Ramsar, PostGIS)
+## Load a small layer (Ramsar, PostGIS)
+
+Either over HTTP (replaces the whole table in one transaction, so a failed load keeps the old data):
+
+```bash
+curl -X PUT -H "Authorization: Bearer <token>" -H "Content-Type: application/geo+json" \
+     --data-binary @ramsar.geojson http://localhost:8000/api/v1/reference-layers/ramsar/data
+```
+
+The body is a GeoJSON FeatureCollection of Polygon/MultiPolygon features. Properties are read as
+`ramsarid, officialna, iso3, country_en, area_off` (the full WFS names `official_name`, `country`, `area_official`
+also work). Invalid rings are repaired in PostGIS. Not yet tried against the live RSIS GeoJSON export.
+
+Or from the RSIS shapefile zip with GDAL:
 
 ```bash
 docker compose up -d app-db app-db-migrate          # migration 074 creates reference.ramsar
@@ -52,49 +86,27 @@ Reads `features_publishedPolygon.shp` (ISO-8859-1), repairs the 103 invalid ring
 (about 1 km) that is used at zoom 6 and below. Safe to rerun. Expect 7,458 rows and 1,652 sites.
 Martin serves it live through `reference.ramsar_mvt()`.
 
-## Rebuild the layers (recipes)
+## Build the large layers (PMTiles)
 
 ```bash
-SRC=/path/to/downloads WORK=/path/to/scratch OUT=data/reference-tiles \
-  scripts/reference_layers/build.sh                  # all 12, or name some
-scripts/reference_layers/upload_pmtiles.sh           # data/reference-tiles/*.pmtiles -> MinIO
-docker compose restart martin
+SRC=/path/to/downloads WORK=/path/to/scratch \
+  scripts/reference_layers/build_pmtiles.sh              # all seven, or name some
 ```
 
-Each `recipes/<name>.py` checks the source files against the pinned SHA-256, cleans them with
-ogr2ogr (invalid geometry repaired, listed fields kept), tiles them with Tippecanoe 2.79.0 and
-writes `<name>.pmtiles`, the heatmap `<name>_density.pmtiles` if the layer has one, and
-`<name>.json` with counts, sizes, checksums and licence. They run in the image of `Dockerfile`,
-built on first use. `TILE_ONLY=1` reuses the cleaned GeoJSONL. Ramsar is served from PostGIS, so
-its recipe stops after cleaning and `load_ramsar.sh` loads the data.
-
-A missing source file is downloaded when the manifest has a `download` URL (GADM, HydroRIVERS,
-MRDS, Kontur), and its checksum is verified. The pinned version of the others cannot be
-downloaded again, so the saved snapshot must be placed in `SRC`: keep a backup of it.
-
-Compare two builds (feature counts equal, sizes within 2%):
-
-```bash
-python3 scripts/reference_layers/pmtiles_stats.py old/*.pmtiles > old.json
-python3 scripts/reference_layers/pmtiles_stats.py new/*.pmtiles > new.json
-python3 scripts/reference_layers/pmtiles_stats.py --compare old.json new.json
-```
-
-Upload every file named in `infra/docker/martin/config.yaml` before restarting Martin: if one
-of them is missing from the bucket, Martin stops at startup and no tiles are served at all.
+`build_pmtiles.sh` converts each source with GDAL (invalid geometry repaired, only the display
+fields kept), then tiles it with Tippecanoe 2.79 (250 KB tile cap, zoom 0 to 12, density-based
+thinning at low zoom). `TILE_ONLY=1` reuses the cleaned GeoJSONL and only re-tiles. The `.pmtiles`
+files are written to `data/reference-tiles/` (git-ignored). Needs Docker; large layers take
+minutes each and a few GB of scratch space.
 
 ## Add a layer
 
-1. Add its entry to `catalog_seed.yaml` and a `recipes/<name>.py`, or write a SQL function for a small one.
-2. Build and upload it and add it under `pmtiles: sources:` (or `functions:`) in `infra/docker/martin/config.yaml`.
-
-The API reads its layer names from the manifest. A layer that is in the manifest but not served is skipped in the list and returns 404 for tiles. A source in the Martin config whose file is missing stops Martin, so add the config line only together with the file.
+* Large layer: build it (`build_pmtiles.sh`, one more `build_<name>` function) and publish it as above. No code change.
+* Small layer: write a SQL function like `reference.ramsar_mvt`, add it under `functions:` in `infra/docker/martin/config.yaml`, and add its name to `REFERENCE_LAYERS`.
 
 ## Notes
 
-* Martin reads the bucket as the read-only MinIO user `martin-tiles` (policy `reference-tiles-read`,
-  created by `minio-setup`); it never gets the root credentials. Its password is `MARTIN_TILES_PASSWORD`.
-* Migration 074 creates the `reference` schema as `app_user`, which needs `CREATE` on the database.
-  The init script grants it for new databases. An existing database needs it once:
-  `GRANT CREATE ON DATABASE geoplat TO app_user;`
+* The `db-bootstrap` compose service runs on every `docker compose up`, before migrations, and gives
+  `app_user` `CREATE` on the database and the `reference` schema that migration 074 needs. No manual
+  GRANT is needed.
 * The migration only creates the empty table and function; the data comes from the load script.

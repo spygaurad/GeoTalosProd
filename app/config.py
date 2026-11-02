@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     CELERY_DATABASE_URL: str = ""
     # Broker and result backend
     REDIS_URL: str = ""
+    # ── Public reference layers (PMTiles in object storage) ──────────────────
+    REFERENCE_TILES_BUCKET: str = "reference-tiles"
+    # Organization whose admins may upload/change global reference layers. Empty:
+    # allowed only when ENVIRONMENT=development (any org admin), refused otherwise.
+    REFERENCE_LAYERS_ADMIN_ORG_ID: str = ""
+    REFERENCE_LAYER_MAX_BYTES: int = 5 * 1024**3
+
     # Annotation vector-tile cache (separate Redis instance). Empty disables caching.
     TILE_CACHE_REDIS_URL: str = ""
 

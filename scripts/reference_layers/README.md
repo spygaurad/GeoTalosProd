@@ -3,7 +3,7 @@
 Global, read-only layers shown in the map's "Reference layers" panel. They are the same for
 every organization and are served by Martin through one allowlisted route,
 `GET /api/v1/reference-layers/{name}/tiles/{z}/{x}/{y}.pbf` (`app/api/v1/endpoints/reference_layers.py`).
-Only the names in `REFERENCE_LAYERS` are reachable, so the private annotation sources on the
+Only the layers in `catalog_seed.yaml` are reachable, so the private annotation sources on the
 same Martin cannot be.
 
 Two ways to serve a layer:
@@ -87,7 +87,8 @@ of them is missing from the bucket, Martin stops at startup and no tiles are ser
 
 1. Add its entry to `catalog_seed.yaml` and a `recipes/<name>.py`, or write a SQL function for a small one.
 2. Build and upload it and add it under `pmtiles: sources:` (or `functions:`) in `infra/docker/martin/config.yaml`.
-3. Add its id to `REFERENCE_LAYERS`. A layer whose id is listed but not served is skipped in the list and returns 404 for tiles. A source in the Martin config whose file is missing stops Martin, so add the config line only together with the file.
+
+The API reads its layer names from the manifest. A layer that is in the manifest but not served is skipped in the list and returns 404 for tiles. A source in the Martin config whose file is missing stops Martin, so add the config line only together with the file.
 
 ## Notes
 

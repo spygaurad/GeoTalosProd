@@ -35,23 +35,10 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/reference-layers", tags=["reference-layers"])
 
-# Martin source ids exposed to the frontend. Add one entry per layer. A layer whose
+# Martin source ids exposed to the frontend: every layer in catalog_seed.yaml. A layer whose
 # source is missing in Martin (not built or uploaded yet) is skipped in the list and
-# returns 404 for tiles, so this can name layers before they exist.
-REFERENCE_LAYERS: tuple[str, ...] = (
-    "ramsar",  # PostGIS, reference.ramsar
-    "cofopri",  # PMTiles from here on
-    "raisg_protected_areas",
-    "raisg_mining",
-    "gfw_mining",
-    "gfw_logging",
-    "hydrorivers",
-    "mrds",
-    "osm_roads",
-    "gadm",
-    "population",
-    "species",
-)
+# returns 404 for tiles, so the manifest can name layers before they exist.
+REFERENCE_LAYERS: tuple[str, ...] = tuple(LAYER_META)
 
 # Static tilesets only change when rebuilt, and the rebuild is deployed together
 # with a restart, so one day is a safe browser cache lifetime.

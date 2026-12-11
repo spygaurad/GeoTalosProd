@@ -11,7 +11,7 @@ import yaml
 
 from app.api.v1.endpoints.reference_layers import REFERENCE_LAYERS
 from app.middleware import clerk_auth
-from app.services.reference_layer_meta import LAYER_META, LAYER_STYLES, MANIFEST
+from app.services.reference_layer_meta import DENSITY_SOURCES, LAYER_META, LAYER_STYLES, MANIFEST
 
 
 @pytest.fixture()
@@ -227,7 +227,6 @@ def test_style_keeps_an_explicit_count_weight():
 def test_every_layer_has_a_complete_manifest_entry():
     layers = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))["layers"]
 
-    assert set(layers) == set(REFERENCE_LAYERS)
     for name, layer in layers.items():
         assert set(layer) == {"source", "descriptor", "style", "build"}, name
         source = layer["source"]
@@ -236,6 +235,14 @@ def test_every_layer_has_a_complete_manifest_entry():
         assert source["commercial"] in ("yes", "no", "unclear"), name
         assert source["license"]["attribution"] and source["license"]["terms_url"], name
         assert all(len(h) == 64 for h in source["sha256"].values()), name
+
+
+def test_martin_serves_exactly_the_manifest_layers():
+    """The API forwards every manifest name, so each needs a Martin source and nothing private may be named."""
+    config = yaml.safe_load((MANIFEST.parents[2] / "infra/docker/martin/config.yaml").read_text(encoding="utf-8"))
+    functions = {k for k, v in config["postgres"]["functions"].items() if v["schema"] == "reference"}
+
+    assert set(config["pmtiles"]["sources"]) | functions == set(REFERENCE_LAYERS) | set(DENSITY_SOURCES)
 
 
 def test_source_inventory_records_are_complete():

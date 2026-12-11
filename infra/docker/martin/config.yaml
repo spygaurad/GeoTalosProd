@@ -68,15 +68,15 @@ postgres:
       function: feature_layer_mvt
 
     # Public reference layer served live from PostGIS (migration 074). Small layers
-    # only; large ones are PMTiles below. Only names in REFERENCE_LAYERS
-    # (app/api/v1/endpoints/reference_layers.py) are exposed by the API.
+    # only; large ones are PMTiles below. Only layers in
+    # scripts/reference_layers/catalog_seed.yaml are exposed by the API.
     ramsar:
       schema: reference
       function: ramsar_mvt
 
 # Large public reference layers: PMTiles files in the MinIO reference-tiles bucket
-# (scripts/reference_layers/). The source name is the Martin id used in REFERENCE_LAYERS
-# (app/api/v1/endpoints/reference_layers.py). Martin reads them as the read-only MinIO
+# (scripts/reference_layers/). The source name is the layer name in
+# scripts/reference_layers/catalog_seed.yaml. Martin reads them as the read-only MinIO
 # user created by minio-setup; the password comes from the environment.
 pmtiles:
   allow_http: true

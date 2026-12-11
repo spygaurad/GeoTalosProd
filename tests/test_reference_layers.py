@@ -236,3 +236,15 @@ def test_every_layer_has_a_complete_manifest_entry():
         assert source["commercial"] in ("yes", "no", "unclear"), name
         assert source["license"]["attribution"] and source["license"]["terms_url"], name
         assert all(len(h) == 64 for h in source["sha256"].values()), name
+
+
+def test_source_inventory_records_are_complete():
+    inventory = MANIFEST.with_name("source_inventory.yaml")
+    candidates = yaml.safe_load(inventory.read_text(encoding="utf-8"))["candidates"]
+
+    assert 20 <= len(candidates) <= 30
+    for name, entry in candidates.items():
+        source = entry["source"]
+        assert source["commercial"] in ("yes", "no", "unclear"), name
+        assert source["url"].startswith("https://"), name
+        assert source["license"]["terms_url"].startswith("https://"), name

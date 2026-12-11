@@ -1,0 +1,534 @@
+# Candidate sources for deforestation, fire, urban and water monitoring. Not loaded by the app.
+# Same source and descriptor record as catalog_seed.yaml. Nothing here is downloaded yet, so there
+# is no checksum, and attributes come from publisher documentation: confirm on first download.
+# commercial: yes, no or unclear. "unclear" means we did not read a licence that settles it.
+candidates:
+  planetary_computer:
+    theme: imagery
+    source:
+      publisher: Microsoft
+      url: https://planetarycomputer.microsoft.com/api/stac/v1
+      access: STAC API
+      version: 141 collections
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: Per collection, from its STAC metadata
+        terms_url: https://planetarycomputer.microsoft.com/terms
+      commercial: unclear
+      note: 'Licence is per collection: 111 of 141 are marked proprietary, 15 CC-BY-4.0, 6 CC0-1.0.'
+    descriptor:
+      geometry: catalog
+      attributes:
+      - name: datetime
+        label: Acquired
+        kind: date
+      - name: platform
+        label: Satellite
+        kind: category
+      - name: eo:cloud_cover
+        label: Cloud cover
+        kind: number
+        unit: '%'
+    use: Imagery and land cover search
+  earth_search:
+    theme: imagery
+    source:
+      publisher: Element 84
+      url: https://earth-search.aws.element84.com/v1
+      access: STAC API, free
+      version: 9 collections
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: Per collection (Sentinel, Landsat, NAIP, Copernicus DEM)
+        terms_url: https://element84.com/earth-search/
+      commercial: unclear
+      note: Every collection is marked proprietary in STAC; check each upstream licence.
+    descriptor:
+      geometry: catalog
+      attributes:
+      - name: datetime
+        label: Acquired
+        kind: date
+      - name: platform
+        label: Satellite
+        kind: category
+      - name: eo:cloud_cover
+        label: Cloud cover
+        kind: number
+        unit: '%'
+    use: Sentinel and Landsat COGs on AWS
+  copernicus_data_space:
+    theme: imagery
+    source:
+      publisher: European Union Copernicus / ESA
+      url: https://stac.dataspace.copernicus.eu/v1/
+      access: STAC API, account to download
+      version: current
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: Contains modified Copernicus Sentinel data [year]
+        terms_url: https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice
+      commercial: 'yes'
+      note: Sentinel data is free, full and open. Other portal content is non commercial only.
+    descriptor:
+      geometry: catalog
+      attributes:
+      - name: datetime
+        label: Acquired
+        kind: date
+      - name: platform
+        label: Satellite
+        kind: category
+      - name: eo:cloud_cover
+        label: Cloud cover
+        kind: number
+        unit: '%'
+    use: Sentinel-1 and 2 for change detection
+  nasa_earthdata_cmr:
+    theme: imagery
+    source:
+      publisher: NASA ESDIS
+      url: https://cmr.earthdata.nasa.gov/search
+      access: search API, Earthdata account to download
+      version: current
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: Cite the dataset, per its landing page
+        terms_url: https://www.earthdata.nasa.gov/engage/open-data-services-software-policies/data-use-guidance
+      commercial: unclear
+      note: NASA data is openly shared, but terms are per dataset and the policy page refused our automated check.
+    descriptor:
+      geometry: catalog
+      attributes:
+      - name: short_name
+        label: Collection
+        kind: text
+      - name: time_start
+        label: Start
+        kind: date
+      - name: time_end
+        label: End
+        kind: date
+    use: Catalog for MODIS, VIIRS and HLS
+  usgs_m2m:
+    theme: imagery
+    source:
+      publisher: U.S. Geological Survey
+      url: https://m2m.cr.usgs.gov/
+      access: API, account and token
+      version: current
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: Landsat data courtesy of the U.S. Geological Survey
+        terms_url: https://www.usgs.gov/faqs/are-there-any-restrictions-use-or-redistribution-landsat-data
+      commercial: 'yes'
+      note: USGS states Landsat is public domain. Other datasets in M2M can differ.
+    descriptor:
+      geometry: catalog
+      attributes:
+      - name: datetime
+        label: Acquired
+        kind: date
+      - name: platform
+        label: Satellite
+        kind: category
+      - name: eo:cloud_cover
+        label: Cloud cover
+        kind: number
+        unit: '%'
+    use: Long Landsat time series
+  firms:
+    theme: fire
+    source:
+      publisher: NASA FIRMS
+      url: https://firms.modaps.eosdis.nasa.gov/api/
+      access: API with free map key
+      version: MODIS C6.1, VIIRS 375 m
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: NASA FIRMS
+        terms_url: https://www.earthdata.nasa.gov/data/tools/firms/faq
+      commercial: unclear
+      note: Terms page refused our automated check.
+    descriptor:
+      geometry: point
+      attributes:
+      - name: acq_date
+        label: Date
+        kind: date
+      - name: frp
+        label: Fire radiative power
+        kind: number
+        unit: MW
+      - name: confidence
+        label: Confidence
+        kind: category
+      - name: daynight
+        label: Day or night
+        kind: category
+    use: Near real time active fires; the first candidate to add
+  gfw_data_api:
+    theme: deforestation
+    source:
+      publisher: WRI / Global Forest Watch
+      url: https://data-api.globalforestwatch.org/
+      access: REST API, key for downloads
+      version: per dataset
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: Per dataset; API use needs attribution
+        terms_url: https://www.globalforestwatch.org/terms/
+      commercial: unclear
+      note: gfw_integrated_alerts says CC BY 4.0; check each dataset's metadata.
+    descriptor:
+      geometry: mixed
+      attributes:
+      - name: alert_date
+        label: Alert date
+        kind: date
+      - name: confidence
+        label: Confidence
+        kind: category
+    use: Integrated deforestation alerts
+  hansen_gfc:
+    theme: deforestation
+    source:
+      publisher: University of Maryland (Hansen et al.)
+      url: https://storage.googleapis.com/earthenginepartners-hansen/GFC-2025-v1.13/download.html
+      access: 10 degree GeoTIFF tiles
+      version: GFC-2025-v1.13
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: Hansen/UMD/Google/USGS/NASA
+        terms_url: https://creativecommons.org/licenses/by/4.0/
+      commercial: 'yes'
+      note: CC BY 4.0, stated on the download page.
+    descriptor:
+      geometry: raster
+      attributes:
+      - name: treecover2000
+        label: Tree cover in 2000
+        kind: number
+        unit: '%'
+      - name: lossyear
+        label: Year of loss
+        kind: category
+      - name: gain
+        label: Forest gain
+        kind: category
+    use: Yearly forest loss at 30 m
+  jrc_tmf:
+    theme: deforestation
+    source:
+      publisher: European Commission JRC
+      url: https://forobs.jrc.ec.europa.eu/TMF
+      access: download and Earth Engine
+      version: 1990-2025
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: EC JRC
+        terms_url: https://forobs.jrc.ec.europa.eu/TMF
+      commercial: unclear
+      note: The overview page states no licence.
+    descriptor:
+      geometry: raster
+      attributes:
+      - name: annual_change
+        label: Annual change class
+        kind: category
+      - name: deforestation_year
+        label: Deforestation year
+        kind: number
+      - name: degradation_year
+        label: Degradation year
+        kind: number
+    use: Degradation as well as deforestation in tropical moist forest
+  prodes_deter:
+    theme: deforestation
+    source:
+      publisher: INPE
+      url: https://terrabrasilis.dpi.inpe.br/en/download-files/
+      access: shapefile download and WFS
+      version: PRODES yearly, DETER alerts
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: INPE, TerraBrasilis (PRODES / DETER)
+        terms_url: https://terrabrasilis.dpi.inpe.br/en/download-files/
+      commercial: 'yes'
+      note: CC BY-SA 4.0 is stated for the site (share alike). No per file statement found. Brazil only.
+    descriptor:
+      geometry: polygon
+      attributes:
+      - name: class_name
+        label: Class
+        kind: category
+      - name: view_date
+        label: Date
+        kind: date
+      - name: area_km
+        label: Area
+        kind: number
+        unit: km2
+    use: Official Brazilian deforestation
+  mapbiomas:
+    theme: land cover
+    source:
+      publisher: MapBiomas network
+      url: https://amazonia.mapbiomas.org/
+      access: GeoTIFF and Earth Engine
+      version: per annual collection
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: MapBiomas Project, collection version, access date and link
+        terms_url: https://sites.mapbiomas.org/conheca-o-mapbiomas/termos-de-uso/
+      commercial: unclear
+      note: Pages disagree between CC BY-SA and CC BY. Confirm per collection.
+    descriptor:
+      geometry: raster
+      attributes:
+      - name: class
+        label: Land use class
+        kind: category
+      - name: year
+        label: Year
+        kind: number
+    use: Annual land use for the Amazon
+  esa_worldcover:
+    theme: land cover
+    source:
+      publisher: ESA WorldCover consortium
+      url: https://esa-worldcover.org/en/data-access
+      access: COG on AWS Open Data
+      version: 2021 v200
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: © ESA WorldCover project / Contains modified Copernicus Sentinel data processed by ESA WorldCover
+          consortium
+        terms_url: https://creativecommons.org/licenses/by/4.0/
+      commercial: 'yes'
+      note: CC BY 4.0.
+    descriptor:
+      geometry: raster
+      attributes:
+      - name: Map
+        label: Land cover class
+        kind: category
+    use: 10 m land cover, includes built up for urban monitoring
+  dynamic_world:
+    theme: land cover
+    source:
+      publisher: Google and World Resources Institute
+      url: https://developers.google.com/earth-engine/datasets/catalog/GOOGLE_DYNAMICWORLD_V1
+      access: Earth Engine (account)
+      version: V1, 2015 to now
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: Attribution text on the Earth Engine page
+        terms_url: https://developers.google.com/earth-engine/datasets/catalog/GOOGLE_DYNAMICWORLD_V1
+      commercial: 'yes'
+      note: CC BY 4.0. Needs Earth Engine, whose own terms limit commercial use of the platform.
+    descriptor:
+      geometry: raster
+      attributes:
+      - name: label
+        label: Most likely class
+        kind: category
+      - name: built
+        label: Built probability
+        kind: number
+      - name: water
+        label: Water probability
+        kind: number
+    use: Near real time urban and water change
+  jrc_global_surface_water:
+    theme: water
+    source:
+      publisher: EC JRC / Google
+      url: https://global-surface-water.appspot.com/download
+      access: 10 degree GeoTIFF tiles
+      version: see download page
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: 'Source: EC JRC/Google'
+        terms_url: https://global-surface-water.appspot.com/download
+      commercial: 'yes'
+      note: Free of charge without restriction of use (Copernicus Programme).
+    descriptor:
+      geometry: raster
+      attributes:
+      - name: occurrence
+        label: Water occurrence
+        kind: number
+        unit: '%'
+      - name: seasonality
+        label: Months with water
+        kind: number
+      - name: transitions
+        label: Transition class
+        kind: category
+    use: Water monitoring baseline
+  wdpa:
+    theme: protected areas
+    source:
+      publisher: UNEP-WCMC and IUCN (Protected Planet)
+      url: https://www.protectedplanet.net/en/thematic-areas/wdpa?tab=WDPA
+      access: link out
+      version: monthly
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: UNEP-WCMC and IUCN, Protected Planet
+        terms_url: https://www.protectedplanet.net/en/legal
+      commercial: 'no'
+      note: No commercial use and no redistribution of the data. Link out only.
+    descriptor:
+      geometry: polygon
+      attributes:
+      - name: NAME
+        label: Name
+        kind: text
+      - name: DESIG_ENG
+        label: Designation
+        kind: category
+      - name: IUCN_CAT
+        label: IUCN category
+        kind: category
+    use: Reference only
+  overture:
+    theme: roads and boundaries
+    source:
+      publisher: Overture Maps Foundation
+      url: https://docs.overturemaps.org/
+      access: GeoParquet on AWS and Azure
+      version: monthly release
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: Per theme; © OpenStreetMap contributors for ODbL themes
+        terms_url: https://docs.overturemaps.org/attribution/
+      commercial: 'yes'
+      note: ODbL (share alike) for transportation, buildings and divisions; CDLA Permissive 2.0 for places.
+    descriptor:
+      geometry: mixed
+      attributes:
+      - name: class
+        label: Class
+        kind: category
+      - name: subtype
+        label: Subtype
+        kind: category
+      - name: names.primary
+        label: Name
+        kind: text
+    use: Roads, buildings and urban extent
+  geoboundaries:
+    theme: boundaries
+    source:
+      publisher: William & Mary geoLab
+      url: https://www.geoboundaries.org/
+      access: download and API
+      version: gbOpen
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: geoBoundaries, with a link to www.geoboundaries.org
+        terms_url: https://www.geoboundaries.org/
+      commercial: 'yes'
+      note: gbOpen is under CC BY 4.0 compatible or ODbL licences, per boundary.
+    descriptor:
+      geometry: polygon
+      attributes:
+      - name: shapeName
+        label: Name
+        kind: text
+      - name: shapeISO
+        label: ISO code
+        kind: text
+      - name: shapeType
+        label: Level
+        kind: category
+    use: Replacement for GADM, which is non commercial
+  hdx:
+    theme: portal
+    source:
+      publisher: OCHA Humanitarian Data Exchange
+      url: https://data.humdata.org/
+      access: CKAN API
+      version: per dataset
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: Per dataset
+        terms_url: https://data.humdata.org/faqs/licenses
+      commercial: unclear
+      note: Licence is per dataset.
+    descriptor:
+      geometry: mixed
+      attributes: []
+    use: Find national datasets
+  openaerialmap:
+    theme: imagery
+    source:
+      publisher: Open Imagery Network
+      url: https://openaerialmap.org/
+      access: API, COG
+      version: per image
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: Contributors of Open Imagery Network
+        terms_url: https://openaerialmap.org/about/
+      commercial: 'yes'
+      note: CC BY 4.0.
+    descriptor:
+      geometry: raster
+      attributes:
+      - name: acquisition_end
+        label: Acquired
+        kind: date
+      - name: provider
+        label: Provider
+        kind: text
+      - name: gsd
+        label: Resolution
+        kind: number
+        unit: m
+    use: High resolution drone imagery
+  modis_burned_area:
+    theme: fire
+    source:
+      publisher: NASA LP DAAC
+      url: https://lpdaac.usgs.gov/products/mcd64a1v061/
+      access: HDF download, Earthdata account
+      version: MCD64A1 v061
+      checked: '2026-12-11'
+      sha256: null
+      license:
+        attribution: Cite the DOI on the product page
+        terms_url: https://lpdaac.usgs.gov/products/mcd64a1v061/
+      commercial: unclear
+      note: Added beyond the list. Product page refused our automated check.
+    descriptor:
+      geometry: raster
+      attributes:
+      - name: Burn Date
+        label: Day of year burned
+        kind: number
+      - name: QA
+        label: Quality
+        kind: category
+    use: Monthly burned area, complements FIRMS

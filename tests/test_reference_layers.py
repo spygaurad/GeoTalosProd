@@ -7,9 +7,11 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+import yaml
 
+from app.api.v1.endpoints.reference_layers import REFERENCE_LAYERS
 from app.middleware import clerk_auth
-from app.services.reference_layer_meta import LAYER_META
+from app.services.reference_layer_meta import LAYER_META, LAYER_STYLES, MANIFEST
 
 
 @pytest.fixture()
@@ -96,6 +98,7 @@ def test_list_reference_layers(client, martin):
                 "attributes": LAYER_META["ramsar"]["attributes"],
                 "default_weight": None,
                 "count_max": None,
+                "style": LAYER_STYLES["ramsar"],
                 "density_tile_url": None,
             }
         ]
@@ -219,3 +222,17 @@ def test_style_keeps_an_explicit_count_weight():
     stored = LayerStyle.model_validate({"mode": "heatmap", "heatmap": {"weight": None}}).model_dump(exclude_unset=True)
 
     assert stored == {"mode": "heatmap", "heatmap": {"weight": None}}
+
+
+def test_every_layer_has_a_complete_manifest_entry():
+    layers = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))["layers"]
+
+    assert set(layers) == set(REFERENCE_LAYERS)
+    for name, layer in layers.items():
+        assert set(layer) == {"source", "descriptor", "style", "build"}, name
+        source = layer["source"]
+        for key in ("publisher", "url", "version", "fetched", "license", "commercial", "sha256"):
+            assert source[key], f"{name}: {key}"
+        assert source["commercial"] in ("yes", "no", "unclear"), name
+        assert source["license"]["attribution"] and source["license"]["terms_url"], name
+        assert all(len(h) == 64 for h in source["sha256"].values()), name

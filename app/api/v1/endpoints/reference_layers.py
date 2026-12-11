@@ -25,6 +25,7 @@ from app.models.user import User
 from app.services.reference_layer_meta import (
     DENSITY_SOURCES,
     LAYER_META,
+    LAYER_STYLES,
     LayerStyle,
     check_style_for_layer,
 )
@@ -106,6 +107,7 @@ async def list_reference_layers(request: Request) -> dict:
                 "attributes": meta.get("attributes", []),
                 "default_weight": meta.get("default_weight"),
                 "count_max": meta.get("count_max"),
+                "style": LAYER_STYLES.get(name),
                 "density_tile_url": (
                     f"/api/v1/reference-layers/{density}/tiles/{{z}}/{{x}}/{{y}}.pbf" if has_density else None
                 ),

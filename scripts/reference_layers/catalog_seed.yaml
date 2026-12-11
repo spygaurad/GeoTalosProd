@@ -1,5 +1,7 @@
 # Seed manifest of the public reference layers: one entry per layer.
 # source: where the data came from. sha256 pins the exact files the tiles were built from.
+# download: base URL of the pinned files. Left out when that version cannot be downloaded again
+# (live services, "latest" files, dead links): the saved snapshot must be in SRC.
 # commercial: may the data be redistributed commercially (yes, no or unclear).
 # descriptor: what the API tells the UI (app/services/reference_layer_meta.py loads it).
 # style: default map style. A colour the user picks replaces the colour and the colour rules.
@@ -458,6 +460,7 @@ layers:
     source:
       publisher: WWF HydroSHEDS
       url: https://data.hydrosheds.org/file/HydroRIVERS/HydroRIVERS_v10_sa_shp.zip
+      download: https://data.hydrosheds.org/file/HydroRIVERS/
       version: v1.0
       fetched: '2026-08-24'
       license:
@@ -587,6 +590,7 @@ layers:
     source:
       publisher: GADM
       url: https://geodata.ucdavis.edu/gadm/gadm4.1/gadm_410-gpkg.zip
+      download: https://geodata.ucdavis.edu/gadm/gadm4.1/
       version: '4.1'
       fetched: '2026-08-24'
       license:
@@ -647,6 +651,7 @@ layers:
     source:
       publisher: Kontur
       url: https://geodata-eu-central-1-kontur-public.s3.amazonaws.com/kontur_datasets/
+      download: https://geodata-eu-central-1-kontur-public.s3.amazonaws.com/kontur_datasets/
       version: '2023-11-01'
       fetched: '2026-11-24'
       license:
@@ -799,6 +804,7 @@ layers:
     source:
       publisher: U.S. Geological Survey
       url: https://mrdata.usgs.gov/mrds/mrds-trim.zip
+      download: https://mrdata.usgs.gov/mrds/
       version: mrds-trim snapshot
       fetched: '2026-08-24'
       license:

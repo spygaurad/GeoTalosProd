@@ -35,7 +35,7 @@ map style and the build settings. The API and the recipes both read it.
 | `osm_roads` | OpenStreetMap roads | PMTiles | [Geofabrik](https://download.geofabrik.de/south-america.html) shapefile packages, nine countries, ODbL |
 | `gadm` | Administrative boundaries | PMTiles | [GADM 4.1](https://gadm.org/download_world.html) world GeoPackage (`gadm/gadm_410-gpkg.zip`), academic and non commercial use only |
 | `population`, `population_density` | Population | PMTiles | [Kontur Population](https://data.humdata.org/organization/kontur) per country, release 2023-11-01 (`kontur_population/kontur_population_<ISO2>_20231101.gpkg.gz`), CC BY 4.0 |
-| `species`, `species_density` | Threatened species records | PMTiles | [GBIF](https://www.gbif.org) occurrence search API, IUCN CR and EN since 2000, fetched by `fetch_gbif.py` into `gbif_threatened/`; each record keeps its licence |
+| `species`, `species_density` | Threatened species records | PMTiles | [GBIF](https://www.gbif.org) occurrence search API, IUCN CR and EN since 2000, snapshot in `gbif_threatened/` (new one: `SNAPSHOT=1 build.sh species`); each record keeps its licence |
 
 Checksums and licences are in `catalog_seed.yaml`. Check each publisher's terms before sharing
 the tiles. Every layer's attribution is stored in its tileset metadata and shown on the map.
@@ -68,9 +68,9 @@ writes `<name>.pmtiles`, the heatmap `<name>_density.pmtiles` if the layer has o
 built on first use. `TILE_ONLY=1` reuses the cleaned GeoJSONL. Ramsar is served from PostGIS, so
 its recipe stops after cleaning and `load_ramsar.sh` loads the data.
 
-A source file that is missing is downloaded only when the manifest URL is that exact file.
-RAISG, COFOPRI, GBIF and the Geofabrik "latest" files cannot be downloaded again in the pinned
-version, so the saved snapshot must be placed in `SRC`.
+A missing source file is downloaded when the manifest has a `download` URL (GADM, HydroRIVERS,
+MRDS, Kontur), and its checksum is verified. The pinned version of the others cannot be
+downloaded again, so the saved snapshot must be placed in `SRC`: keep a backup of it.
 
 Compare two builds (feature counts equal, sizes within 2%):
 

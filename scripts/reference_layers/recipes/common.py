@@ -49,22 +49,25 @@ def _sha256(path: Path) -> str:
 
 def fetch(name: str, entry: dict) -> None:
     """Make sure every pinned source file is there and unchanged. A missing file is
-    downloaded only when the manifest url is that file; services and "latest" files
-    cannot give the pinned version again, so they must be put in SRC by hand."""
+    downloaded when the manifest has a `download` base URL; otherwise the saved snapshot
+    must be put in SRC. A file only gets its final name once its checksum is right."""
     source = entry["source"]
     for rel, expected in source["sha256"].items():
         path = SRC / rel
+        candidate = path
         if not path.exists():
-            if Path(source["url"]).name != path.name:
-                sys.exit(f"{name}: put the saved snapshot at SRC/{rel} (it cannot be downloaded again)")
-            print(f"{name}: downloading {source['url']}", flush=True)
+            if "download" not in source:
+                sys.exit(f"{name}: put the saved snapshot at SRC/{rel} (this version cannot be downloaded again)")
+            url = source["download"] + path.name
+            print(f"{name}: downloading {url}", flush=True)
             path.parent.mkdir(parents=True, exist_ok=True)
-            part = path.with_name(path.name + ".part")
-            urllib.request.urlretrieve(source["url"], part)
-            part.rename(path)
-        actual = _sha256(path)
+            candidate = path.with_name(path.name + ".part")
+            urllib.request.urlretrieve(url, candidate)
+        actual = _sha256(candidate)
         if actual != expected:
-            sys.exit(f"{name}: SRC/{rel} has sha256 {actual}, the manifest pins {expected}")
+            sys.exit(f"{name}: {candidate} has sha256 {actual}, the manifest pins {expected}")
+        if candidate != path:
+            candidate.rename(path)
 
 
 def work_dir(name: str, tile_only: bool) -> Path:
@@ -152,11 +155,19 @@ def write_metadata(name: str, entry: dict, outputs: list[Path]) -> None:
     (OUT / f"{name}.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
 
 
-def main(name: str, cleaner=clean, argv: list[str] | None = None) -> None:
+def main(name: str, cleaner=clean, snapshot=None, argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=f"Build the {name} reference layer.")
     p.add_argument("--tile-only", action="store_true", help="reuse the cleaned GeoJSONL in WORK")
-    tile_only = p.parse_args(argv).tile_only
+    if snapshot:
+        p.add_argument("--snapshot", action="store_true", help="take a new snapshot of the live source, then stop")
+    args = p.parse_args(argv)
+    tile_only = args.tile_only
     entry = layer(name)
+    if snapshot and args.snapshot:
+        print("New sha256 values for catalog_seed.yaml (update `fetched` too):")
+        for path in snapshot():
+            print(f"      {path.relative_to(SRC)}: {_sha256(path)}")
+        return
     build = entry["build"]
     OUT.mkdir(parents=True, exist_ok=True)
     fetch(name, entry)

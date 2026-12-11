@@ -1,0 +1,840 @@
+# Seed manifest of the public reference layers: one entry per layer.
+# source: where the data came from. sha256 pins the exact files the tiles were built from.
+# commercial: may the data be redistributed commercially (yes, no or unclear).
+# descriptor: what the API tells the UI (app/services/reference_layer_meta.py loads it).
+# style: default map style. A colour the user picks replaces the colour and the colour rules.
+# build: how scripts/reference_layers/recipes/<name>.py cleans and tiles the files.
+layers:
+  ramsar:
+    source:
+      publisher: Ramsar Sites Information Service
+      url: https://rsis.ramsar.org/geoserver/wfs?request=GetFeature&service=wfs&version=1.0.0&typename=ramsar_sdi%3Afeatures_published&outputformat=SHAPE-ZIP
+      version: features_published snapshot
+      fetched: '2026-08-24'
+      license:
+        attribution: Ramsar Sites Information Service (CC BY 4.0)
+        terms_url: https://www.ramsar.org/licence-information
+      commercial: 'yes'
+      note: Live WFS export, so a new download will not match the checksum.
+      sha256:
+        ramsar/ramsar_sites_global.zip: 68d2fa31baec3877edf9f4e7caf02c22926d2a1caf513fe361abc789571cd506
+    descriptor:
+      geometry: polygon
+      attributes:
+      - name: officialna
+        label: Name
+      - name: country_en
+        label: Country
+        kind: category
+      - name: area_off
+        label: Official area
+        kind: number
+        unit: ha
+    style:
+      colour: '#1d4ed8'
+      weight: 1
+      fill: true
+      fill_opacity: 0.2
+      radius: 4
+    build:
+      inputs:
+      - file: ramsar/ramsar_sites_global.zip
+        member: features_publishedPolygon.shp
+        as: ramsar
+      clean:
+        select: ramsarid,officialna,iso3,country_en,area_off
+        args:
+        - -oo
+        - ENCODING=ISO-8859-1
+        - -nlt
+        - PROMOTE_TO_MULTI
+      serve: postgis
+  cofopri:
+    source:
+      publisher: COFOPRI / MINAGRI Peru, served by INGEMMET GEOCATMIN
+      url: https://geocatmin.ingemmet.gob.pe/arcgis/rest/services/SERV_OTRAS_FUENTES/MapServer/45
+      version: service snapshot
+      fetched: '2026-08-24'
+      license:
+        attribution: <a href="https://geocatmin.ingemmet.gob.pe/">Comunidades nativas, COFOPRI / MINAGRI Peru (GEOCATMIN)</a>
+        terms_url: https://geocatmin.ingemmet.gob.pe/
+      commercial: unclear
+      note: The service states no reuse licence.
+      sha256:
+        indigenous_registries/peru/cofopri_minagri/part-000.geojson: 890825014eeea78219af1054532d19f88bfc3ac7044351d54b9705cc0f29669d
+        indigenous_registries/peru/cofopri_minagri/part-001.geojson: 95162863d6ab021a6493c460f51b24bc2c0fb36d4527083292aba7929433e7c3
+        indigenous_registries/peru/cofopri_minagri/part-002.geojson: 9959c126693b133429f4ea47f93cda32ddb051bdc5b1106c05e24ef1d58107f5
+        indigenous_registries/peru/cofopri_minagri/part-003.geojson: 3bda3ad81d4cc8495ab2662dd91b83c1069c72f8b8bdb211fa5406dfd6e7579d
+    descriptor:
+      geometry: polygon
+      attributes:
+      - name: NOMBRE
+        label: Name
+      - name: NOMDEP
+        label: Department
+        kind: category
+      - name: TIPCOM
+        label: Type
+        kind: category
+      - name: AREHAS
+        label: Area
+        kind: number
+        unit: ha
+    style:
+      colour: '#7e22ce'
+      weight: 1
+      fill: true
+      fill_opacity: 0.2
+      radius: 4
+    build:
+      inputs:
+      - file: indigenous_registries/peru/cofopri_minagri/part-*.geojson
+      clean:
+        select: OBJECTID,NOMBRE,NOMDEP,NOMPRO,NOMDIS,TIPCOM,AREHAS
+        args:
+        - -nlt
+        - PROMOTE_TO_MULTI
+      tile:
+        title: Peru Native Communities (COFOPRI)
+        description: Comunidades nativas, COFOPRI / MINAGRI
+        maxzoom: 12
+        args:
+        - --extend-zooms-if-still-dropping
+  raisg_protected_areas:
+    source:
+      publisher: RAISG
+      url: https://www.raisg.org/en/maps/
+      version: national protected areas snapshot
+      fetched: '2026-08-24'
+      license:
+        attribution: <a href="https://www.raisg.org/en/maps/">RAISG</a> (Red Amazónica de Información Socioambiental
+          Georreferenciada)
+        terms_url: https://www.raisg.org/en/maps/
+      commercial: unclear
+      note: The RAISG ArcGIS service answered 404 on 2026-12-11. Only the saved snapshot can be rebuilt.
+      sha256:
+        raisg/protected_areas/part-000.geojson: 8d2e86cb38d05792cc414b793553a536af9a5e2f5ee263ad786f3dfc66ff1e55
+        raisg/protected_areas/part-001.geojson: ae25203d7b6646a1bb1061a66d0c85461b7228acbbcac38acaa5b257b027a668
+        raisg/protected_areas/part-002.geojson: db4b034959fa6e5fdd9ac7854883e2aaf0ab7c340d92875e769a58544d42d175
+        raisg/protected_areas/part-003.geojson: ced6e9b813e146576be2fe7cb98bd98cfd95df1a69449533dbdc6ca2bb90f99e
+        raisg/protected_areas/part-004.geojson: d63520a646843c90571e6af208227f4c29e9977898b27093a7542cb8d52e50ae
+        raisg/protected_areas/part-005.geojson: ef9f5d6ef46f1b84d654e607c970735e6f68a2eb58e031d36531b1eff150fa8a
+        raisg/protected_areas/part-006.geojson: 00278054be5984de03395daeb2268fc5dc912a818a0cd57af602add06c1938f7
+        raisg/protected_areas/part-007.geojson: 7974309d8c989d36ee6d6d8febd93502b2a113191825143bce5e90b93a03328b
+        raisg/protected_areas/part-008.geojson: 39c5235a65702b0e53db575de307adf4c7ff85de2970a2c1bec3d26d2eddf613
+    descriptor:
+      geometry: polygon
+      attributes:
+      - name: nombre
+        label: Name
+      - name: pais
+        label: Country
+        kind: category
+      - name: categoria
+        label: Category
+        kind: category
+      - name: categoria_uicn
+        label: IUCN category
+        kind: category
+      - name: area_oficial_ha
+        label: Official area
+        kind: number
+        unit: ha
+    style:
+      colour: '#15803d'
+      weight: 1
+      fill: true
+      fill_opacity: 0.2
+      radius: 4
+      label: Strict protection
+      rules:
+      - field: categoria
+        not_match: parque|santuario|monumento|reserva (biol|natural|ecol)|esta[cç][aã]o ecol|nature reserve|ref[uú]gio
+        colour: '#65a30d'
+        label: Sustainable use
+    build:
+      inputs:
+      - file: raisg/protected_areas/part-*.geojson
+      clean:
+        select: objectid,pais,nombre,categoria,categoria_uicn,status,area_oficial_ha
+        args:
+        - -nlt
+        - PROMOTE_TO_MULTI
+      tile:
+        title: Amazon Protected Areas (RAISG)
+        description: National protected areas in the Amazon region
+        maxzoom: 12
+        args:
+        - --extend-zooms-if-still-dropping
+  raisg_mining:
+    source:
+      publisher: RAISG
+      url: https://www.raisg.org/en/maps/
+      version: mining zones snapshot
+      fetched: '2026-08-24'
+      license:
+        attribution: <a href="https://www.raisg.org/en/maps/">RAISG</a> (Red Amazónica de Información Socioambiental
+          Georreferenciada)
+        terms_url: https://www.raisg.org/en/maps/
+      commercial: unclear
+      note: The RAISG ArcGIS service answered 404 on 2026-12-11. Only the saved snapshot can be rebuilt.
+      sha256:
+        raisg/mining/part-000.geojson: 86c5b39f062e6ef695dab96f5ed3a0916c607dcbf0622da46f47afae58ee0e37
+        raisg/mining/part-001.geojson: 1647606abe42241a870512286eea1c471e81db6dd7f68f5d71ad495e09b2828b
+        raisg/mining/part-002.geojson: e813afe32129ca05ecfebe53f16a44e7db69687e206e75ee0c0b987a49f51309
+        raisg/mining/part-003.geojson: 2896da6752ae7a63641a4408008a57ef69d81077eeb6edc684c2fc552ea3f3d7
+        raisg/mining/part-004.geojson: bf9a02c02ae8c9b7f20bb40b3a6eb4341d95fe4f903f1399850ee1974159755d
+        raisg/mining/part-005.geojson: 862b9db0ddf63c04f7a970d8bde5de8791feca3428310ce57948ff610cc26dbf
+        raisg/mining/part-006.geojson: 088849c155560be56a3f3021dadb20f95aea7473c7527fbad2ce47f41cc7242c
+        raisg/mining/part-007.geojson: 512f2d7b68edc9016fbfe65e90a8b5bfc46e03468cd8927e9361f7f96bf5b007
+        raisg/mining/part-008.geojson: aa4c0e850521b08a69ee8065f485653dc27f99b33313a5cf07a0faeb953b68a4
+        raisg/mining/part-009.geojson: f158db368ecb4c86c93062e36ac9749c5e302b43be92be7eabe48c7c7c61052e
+        raisg/mining/part-010.geojson: 64cf45ca9b002da81daf6c998df7a65644764559bb5190cd5eff02be601cc9e7
+        raisg/mining/part-011.geojson: 88abb6b30e24421f35c147ad1bec0a1acf1e28952d7ffd6898d636cec651b1d1
+        raisg/mining/part-012.geojson: 3f92df84c5c6247f542289c8493aed3c7ecf780171650c5abe3dbdec9503666c
+        raisg/mining/part-013.geojson: 1c4bbfd3dd49149ea1e43d7c035397f75d7a89b53c42dfb80d598686708a85be
+        raisg/mining/part-014.geojson: b89e24a7a6358b9945b86c372600290002404c0d568e38235e7b74aa5c70baec
+        raisg/mining/part-015.geojson: e2ace94989fbc760c0fef3f2523822fa6d1a3427fdb7290d74a1fda9a2c7055d
+        raisg/mining/part-016.geojson: 182969d8065c2910d4fceeab885334ad28bcc2eb7dd183e6902b024bf16d22af
+        raisg/mining/part-017.geojson: e036271e061516e8fa3d06e14534b16a0f02ef835a4a838d95f7115300c5c260
+        raisg/mining/part-018.geojson: 69c072898dfc933c2986e8ccc97d2bec072173f339ce55cd518d067d284bfd4c
+        raisg/mining/part-019.geojson: 12f482c192e46ccd3c0adf08b8e28511499280c456a5e4dfed7f7ce3d4f10dd7
+        raisg/mining/part-020.geojson: 181560e5196b2126e7016f0557773b9d4330e21f4831475409ca21a8345c50f9
+        raisg/mining/part-021.geojson: 2a1330542f177451bbdb8fcad0921b9be4684c3b752dd4e1450f25a1648836a3
+        raisg/mining/part-022.geojson: 40030aa434054567b85578684b1b089898eaabe3ea2820e3759b086eeec24f69
+        raisg/mining/part-023.geojson: 66c2c25ee1149a8dbc557f0ca6bf1d1f1d77c4ffb6fe6ba7834667f9700b2733
+        raisg/mining/part-024.geojson: 164c60fbbf31b4cf78b7827e2d8d58377df37098d88c0846561778960a0f51c6
+        raisg/mining/part-025.geojson: f83b6c81fd07df33a81cf70fec890a8785a32a21b08eca47cbfec9ad5a9dd905
+        raisg/mining/part-026.geojson: 1680c4512848f24af7ec277b25366b08722267195d2746cb7453edaa4d4374b9
+        raisg/mining/part-027.geojson: 177fe90e0824f7e8c55efe287bca1d87e523000aca8574bca351578506aa2661
+        raisg/mining/part-028.geojson: 1677b97f1ca0a5dd0fd79fc60961355da894afc35c5710a3bf13f0b1027fefae
+        raisg/mining/part-029.geojson: 81cc4c1862fecc3c13b3225279b25b947f58cedf15ba44cf3a802963dd43109a
+        raisg/mining/part-030.geojson: 1ffb5795f916db1a5cbcfa068885984204104347d7ad62820814cc465228b1be
+        raisg/mining/part-031.geojson: 9f4aff18c46a5fce841a2048cc384bbed981025619aae8031c70af811a95e44b
+        raisg/mining/part-032.geojson: 28e4e00fade8fddb048780599269c74f2cd9358f9fda22379cb80ec1ee9f65bc
+        raisg/mining/part-033.geojson: c3e9b494c47091e8e247486727d2c82fc8cdfc275824348d14d1e04bb83cfdb9
+        raisg/mining/part-034.geojson: 070889d7f2d7e4d7d0ce70a372be010627ea57b378eca86c9405fa28ba435590
+        raisg/mining/part-035.geojson: 1c0c96060e180e90d728b6245248c108f91549128550a828dabf4a5db0b1d3cc
+        raisg/mining/part-036.geojson: 30b348efa27ca91863f6e76b720dba6763481d72b9815fc8d351a9e7c519a12d
+        raisg/mining/part-037.geojson: a41686434505cc1671f55cd056f9538ea93c22d3cc125e9d45212419250cc5d8
+        raisg/mining/part-038.geojson: 7aaa6aa688535048af44a81dd7b37801a31826641b03ae244ea3e0f68623aee8
+        raisg/mining/part-039.geojson: 30ffa06ae2362bdf7d0b82dab99d1c5947281f369e509b8ba9085887204f5dd2
+        raisg/mining/part-040.geojson: 68801a50d09a124bae8d0e0f9e524eb5f6727502c36df515d6c45289e014531a
+        raisg/mining/part-041.geojson: 682d9ccc728d06956bfa59ed18b112d6ca6ee392498cdef07aa1002993e08161
+        raisg/mining/part-042.geojson: 0921166f31b20ffa59be9f36eb9a507bf276f068fac226e7f6a22bd1ad865f27
+        raisg/mining/part-043.geojson: b011fd00ecf7b679d0cc2478a2bbba0248a4398d503bfc9292f452fa298eefe1
+        raisg/mining/part-044.geojson: 888f35ccb5ff1c3f44b59ed346fd825975486e6ae70782bea0f176677a12ef2c
+        raisg/mining/part-045.geojson: 25edb1f88217e56f860027a02712673a683e48e510dc3a502b1443c400ed0e73
+        raisg/mining/part-046.geojson: 4aab3ab27beaf4cbb972c0da2cda1f38c0169d34609bce2fa4cdd3ba8ee8c5a3
+        raisg/mining/part-047.geojson: fbd512992a3850b73baa10b3916fdbdc0b2f2131b880e552db34465074d51cc5
+        raisg/mining/part-048.geojson: c71b352f4f5b59b2aeddee6868a857390275971cd9b49184f8bf372a79b370e2
+        raisg/mining/part-049.geojson: 044940da861c129ae77ca36e919555dbe3757b66ecae746681956b39a9bac083
+        raisg/mining/part-050.geojson: a9172fb1e48cfca7532355fb0ab9282f1f061dcf79ff29f89244f1aa3290fdec
+        raisg/mining/part-051.geojson: 2459727a737dfe757ff480c0cf80c027b17d7d2db18a990f33c3465877930cef
+        raisg/mining/part-052.geojson: ea5fc790951150360dc78f79ec32a1ebe8549790683f60f8b9437e3d1f07bc07
+        raisg/mining/part-053.geojson: d1bb1c1747325df2f95b7432e2bfc7990c2939bfae4d212b7166c1c40b000f2f
+        raisg/mining/part-054.geojson: 39db8185d23a59fb46f58bd9836e88767fef9305bc253b0ad1c57015cce61c1c
+        raisg/mining/part-055.geojson: 49abd9023166f3373845684e81656d9735641b2fa19ba00154fc9f44e9f85b31
+        raisg/mining/part-056.geojson: 649b6bf07e8f25fbffc95cfdce32a23312fe44cf52f6e320bae5a8adf9200378
+        raisg/mining/part-057.geojson: 43010cc2ffa1c3b0accbb7c7eeda053729e3a32cb3c00b93cbdeca70e4698387
+        raisg/mining/part-058.geojson: f36a24f8fb051ad257e328da25aece28ba36eefe5d9f855b40f48f3a35ade078
+        raisg/mining/part-059.geojson: 69adc1e81ebe992e001fe16b9141c6bd0cb25df2042bfbb31258fdfefac6f06e
+        raisg/mining/part-060.geojson: 88c70b91c4c6743835e40e0cbd6915484a21650f6208fb7499da8bac74c543f0
+        raisg/mining/part-061.geojson: 406a62379d7c9c38ce0e4ae6ce6ac5b6581eb4e5b37070a14bc21f92da00f7b9
+        raisg/mining/part-062.geojson: bc231fcac2222a0473b0260ae948de92001083ad68385c5cb40ad08b13bb07fa
+        raisg/mining/part-063.geojson: 771bf8ba62ad1515462726c64ec9b175379df7bfe0f103a4d47a37c8f7400820
+        raisg/mining/part-064.geojson: cd2523ce1180338cce19be59d254140912add3e94dc3e59cdac07eecb01495bc
+        raisg/mining/part-065.geojson: 3dadc7ea0b411b507d3410ba9b00ff09d9efa8b8ad900658c9834e909c5b9e24
+        raisg/mining/part-066.geojson: dc8ef1c75777b875e9ddfb7b7b383b9b72cc0f290e4921e744abfc53036888c4
+        raisg/mining/part-067.geojson: 0f0d5eaf59cfb05a496349aad55944fab31316a014574318c11d7bb037acd301
+        raisg/mining/part-068.geojson: 17975c9343934dd9d67ddfdbeb5a66b7169a11ed67830f61dd4814e926594c2c
+        raisg/mining/part-069.geojson: c4473b5b2f3f3160919c27c0633e9b5b72919a5292565a69bffbd9c44f2169ad
+        raisg/mining/part-070.geojson: 099c05fda15e3e1067e80ea8fe96edac7a2787590967b27ffd28445406d91e8e
+        raisg/mining/part-071.geojson: 3a3571bf1dfcdecf5f2db2ef5b208513b99f0d57e46406059ef7c8c21bcafd56
+        raisg/mining/part-072.geojson: c91a05d8ee512e38ff8f731dfc92e333bcaceb47c627ef0dd00604e0b9c1effa
+        raisg/mining/part-073.geojson: fcae8e0b2e451a4cd60952977bfd09a29e43c27a76e90ff288696f3ed7b121d6
+        raisg/mining/part-074.geojson: 3989f9f01b13872b28d287142ee04f2bbc050234176dce3e2e7952ea6bc981aa
+        raisg/mining/part-075.geojson: 98b1f10dee065e748653ace30467caf486a17893fa34873852ac800783367613
+        raisg/mining/part-076.geojson: e7b44430efe82b8efd9a6384861b5fe5876161bda40be5d72f5ebd700ea68942
+        raisg/mining/part-077.geojson: 78f059749c1c59aed334d67e1050dbd6c7b7cfbb846b84595ad419e9b9420855
+        raisg/mining/part-078.geojson: 11672101d9efc499159ef8442d5549984563f11af683819a53e8697688f253d1
+        raisg/mining/part-079.geojson: 84f2a18510f7766dbc16d52e960ac8d0e206428a800309fe6780a211fe5c13b2
+        raisg/mining/part-080.geojson: 5da939ee576aa86718e92d15b59895222271af3b482aae23f675ad84261c5abb
+        raisg/mining/part-081.geojson: 9cfc2580c67079927415e6fe66af67692d29ca146c2670b6b282f8faa3f0918f
+        raisg/mining/part-082.geojson: bcc31a0778b4720b244c05f6fce6b18be117a982b90dc4f00e71b323c7ebec5d
+        raisg/mining/part-083.geojson: c181394a7223b34b37c19310af2750cc930bc84488f7d365a95e30a8d6721d09
+        raisg/mining/part-084.geojson: 4677db38b11862a1ea990b90136a6029477b3ff6ada2de594a9aeb0072afa1c0
+        raisg/mining/part-085.geojson: 6b30f6fda9d2d20e6e9ca42b25e4d1017ab5bc859fb8c0eb416271cded199129
+        raisg/mining/part-086.geojson: 37d6b918187ef06ec58d7508695ca15f253b7e48ddb81a1ca8ddfea51d940239
+        raisg/mining/part-087.geojson: 0d5d76d7ca1bb3cd0fd00c3d87633f97cdeb394b089246bda92c9daabb51987d
+        raisg/mining/part-088.geojson: cd8129cdc0cc4cfe9bfe948473ffc2da81bf8fb3ccf618f05c7d3453c70f4db9
+        raisg/mining/part-089.geojson: 3a6c1eef2d75d1758c1460ab2dfd72135e5e9d92553b1ceed0833b22489eaafc
+        raisg/mining/part-090.geojson: 63556272e9a7f5ec10fe723081eabbd647808d74b65340d6acb8951cc97735db
+        raisg/mining/part-091.geojson: 9f6481c105faffd584aec9b926e64e4ce7cdf46e8d25db541c70f4be5efe2ee8
+        raisg/mining/part-092.geojson: 0a75369f75803989c07bc62296349efc979c9c834352f3f0e19169e0f3e2fff2
+        raisg/mining/part-093.geojson: 8fea0c5615fd0bc6276023bf343cd2e0483b7646922629e65ed87cbfb0b13668
+        raisg/mining/part-094.geojson: dfa991564e6f709c25a161abe8d0a18d838b02dc3c7d68300945138f42e511c9
+        raisg/mining/part-095.geojson: d78f0dafd0a7e29951fb2e99e4f75e7f1b7986ae21e1b4a44ee1bb03918cf3f4
+        raisg/mining/part-096.geojson: dc8234a449e04b2c7f5c8e12ea8dd70a8987cfdfe7e28dbab8d6de92799dcca1
+        raisg/mining/part-097.geojson: 6a2e137e4307a71d92c83419062172333745cf16b7dd0bdf78094e31b5de0c13
+        raisg/mining/part-098.geojson: a095814e108f938578533d15ef87c7dbf79a48edc870a29550554698da075b3f
+        raisg/mining/part-099.geojson: 0606b467b8f87724f7817fa7beeaa45d765d88c6338d368b2a90df73956a6c9a
+        raisg/mining/part-100.geojson: a53cb9f83bbcd7834b1e0ec3fd6e832db7c93481f8546bd2d224b83b56daeb85
+        raisg/mining/part-101.geojson: 64e6cc32dbe885fd791ef511461014020c76aba1b1dfb965d3d416c6a440dd39
+        raisg/mining/part-102.geojson: 74c96232c3163cc56a846722d92e5e24713ec44afb2072275147d32f1b048ad1
+        raisg/mining/part-103.geojson: 18b3846267b6daa785b0ce6298ac4608aad9d98135ff81c3c3b15a756501ee6f
+        raisg/mining/part-104.geojson: 0d1c1d15bb7072df2d856d4860922e0d4ef47a50c070b3050f13360342d23b5b
+        raisg/mining/part-105.geojson: e30a056e0647f8b9d3d1a67eb5cf76b71f529c5cac2bdfb1c00e2b7ec5404641
+        raisg/mining/part-106.geojson: 8c762fd67a8eff4610eece62d3a1ee7f9083e812a69dc8928e900b6950aa6c73
+        raisg/mining/part-107.geojson: c857cb7a5de0a6b9de9f600f633ced1f4cb96578f88e7ecc9124cc0adaef1e8d
+        raisg/mining/part-108.geojson: 6d391bc78c49ffe33d3c78d82c4c540a159914de00f8b83b84afc963e48feda1
+        raisg/mining/part-109.geojson: a10557f1f6a4f47e45175b623481adf4f7d62e0d7572d37a27e7613ae2b0f351
+        raisg/mining/part-110.geojson: 29b6f4281582a99f1f6a8c4a4e43db9ad5c5f68c443d95d5be12308b83d5e1c3
+        raisg/mining/part-111.geojson: e1d704c4a49b7f72b63506a6520c75926cceac8d3f664e08f921025b41140efa
+        raisg/mining/part-112.geojson: 0ef0a1754af4e4b6d263df7b73d37f7244b1c45b183b3c9b4906b7ff54cf6604
+        raisg/mining/part-113.geojson: 7a3c97f3afcee47f8563155a61652b8b3d0c21284be89faa3e4be87c4bc7e366
+        raisg/mining/part-114.geojson: 2f2aad4e0f758389efb6524be98d0e0b4223013eb4c742860b95b9763b0ee29c
+        raisg/mining/part-115.geojson: c8824e1fe0048f501ae107ab0a9cd9a96d6526e627cca98d159ccb4f5899bd97
+        raisg/mining/part-116.geojson: af1896d473321aa4ae4f97f9cf6a8e064364dc4a40eec1c033d5ebaa966ca442
+    descriptor:
+      geometry: polygon
+      density: raisg_mining_density
+      attributes:
+      - name: nombre
+        label: Name
+      - name: pais
+        label: Country
+        kind: category
+      - name: situacion
+        label: Status
+        kind: category
+      - name: tipo_minerio
+        label: Mineral
+        kind: category
+      - name: area_sig_ha
+        label: Area
+        kind: number
+        unit: ha
+        weight: true
+    style:
+      colour: '#c2410c'
+      weight: 1
+      fill: true
+      fill_opacity: 0.2
+      radius: 4
+    build:
+      inputs:
+      - file: raisg/mining/part-*.geojson
+      clean:
+        select: objectid,pais,nombre,cia,situacion,tipo_minerio,area_sig_ha
+        args:
+        - -nlt
+        - PROMOTE_TO_MULTI
+      tile:
+        title: Amazon Mining (RAISG)
+        description: Mining claims and concessions in the Amazon region
+        maxzoom: 12
+        args:
+        - --extend-zooms-if-still-dropping
+        - -Z7
+        - -M
+        - '120000'
+      density:
+        weight: area_sig_ha
+  gfw_mining:
+    source:
+      publisher: WRI / Global Forest Watch
+      url: https://gfw2-data.s3.amazonaws.com/concessions/2025/final_layers/public/gfw_global_mining_concessions_v2025_public.zip
+      version: v2025
+      fetched: '2026-08-24'
+      license:
+        attribution: <a href="https://www.globalnaturewatch.org">Mining concessions, WRI / Global Nature Watch</a>
+          (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), modified
+        terms_url: https://creativecommons.org/licenses/by/4.0/
+      commercial: unclear
+      note: Metadata says CC BY 4.0 excluding Indonesia. The download link answered 403 on 2026-12-11.
+      sha256:
+        gfw_mining/gfw_global_mining_concessions_v2025_public.zip: a09fb9aa4ecb5000387b52cca64c8a673ca41e520b65b9521fdac1fc68c7c8ac
+    descriptor:
+      geometry: polygon
+      density: gfw_mining_density
+      attributes:
+      - name: conc_name
+        label: Name
+      - name: iso3
+        label: Country
+        kind: category
+      - name: conc_stat
+        label: Status
+        kind: category
+      - name: mineral
+        label: Mineral
+        kind: category
+      - name: company
+        label: Company
+    style:
+      colour: '#b91c1c'
+      weight: 1
+      fill: true
+      fill_opacity: 0.2
+      radius: 4
+    build:
+      inputs:
+      - file: gfw_mining/gfw_global_mining_concessions_v2025_public.zip
+        member: gfw_global_mining_concessions_v2025_public_pt1.shp
+        as: gfw_mining_pt1
+      - file: gfw_mining/gfw_global_mining_concessions_v2025_public.zip
+        member: gfw_global_mining_concessions_v2025_public_pt2.shp
+        as: gfw_mining_pt2
+      clean:
+        select: iso3,conc_name,conc_type,conc_stat,company,mineral,source
+        args:
+        - -nlt
+        - PROMOTE_TO_MULTI
+        - -dim
+        - XY
+      tile:
+        title: Mining Concessions (GFW)
+        description: Mining concessions, 2014-2025, select countries
+        maxzoom: 12
+        args:
+        - --extend-zooms-if-still-dropping
+        - -Z7
+        - -M
+        - '120000'
+      density:
+        weight: 1
+  gfw_logging:
+    source:
+      publisher: WRI / Global Forest Watch
+      url: https://wri-01.carto.com/tables/gfw_logging
+      version: '2025'
+      fetched: '2026-08-24'
+      license:
+        attribution: <a href="https://www.globalforestwatch.org">Logging concessions 2025, WRI / Global Forest Watch</a>
+        terms_url: https://api.resourcewatch.org/v1/dataset/62c3d70c-d218-458f-8342-ee6a2b0ba434
+      commercial: unclear
+      note: Export of the public Carto table. No licence recorded for this layer.
+      sha256:
+        gfw_logging/gfw_logging_concessions_2025.zip: bd729788e5b8702b15bc61b560686f52161feb9e5d12ba122f10eb77fe1be7f5
+    descriptor:
+      geometry: polygon
+      attributes:
+      - name: name
+        label: Name
+      - name: country
+        label: Country
+        kind: category
+      - name: status
+        label: Status
+        kind: category
+      - name: area_ha
+        label: Area
+        kind: number
+        unit: ha
+    style:
+      colour: '#854d0e'
+      weight: 1
+      fill: true
+      fill_opacity: 0.2
+      radius: 4
+    build:
+      inputs:
+      - file: gfw_logging/gfw_logging_concessions_2025.zip
+        member: gfw_logging_concessions_2025.shp
+        as: gfw_logging
+      clean:
+        select: gfwid,name,company,country,legal_term,status,area_ha
+        args:
+        - -nlt
+        - PROMOTE_TO_MULTI
+      tile:
+        title: Logging Concessions (GFW)
+        description: Managed forest concessions, 2025
+        maxzoom: 12
+        args:
+        - --extend-zooms-if-still-dropping
+  hydrorivers:
+    source:
+      publisher: WWF HydroSHEDS
+      url: https://data.hydrosheds.org/file/HydroRIVERS/HydroRIVERS_v10_sa_shp.zip
+      version: v1.0
+      fetched: '2026-08-24'
+      license:
+        attribution: <a href="https://www.hydrosheds.org/products/hydrorivers">HydroRIVERS v1.0</a> &copy; WWF HydroSHEDS
+          (Lehner &amp; Grill 2013)
+        terms_url: https://www.hydrosheds.org/products/hydrorivers
+      commercial: 'yes'
+      sha256:
+        hydrorivers/HydroRIVERS_v10_sa_shp.zip: 38bfdcdfcc0698b1b37c1700434bcd65e792244d704153f055969f356d5cc7d5
+    descriptor:
+      geometry: line
+      attributes:
+      - name: ORD_STRA
+        label: Strahler order
+        kind: number
+      - name: DIS_AV_CMS
+        label: Mean flow
+        kind: number
+        unit: m3/s
+      - name: LENGTH_KM
+        label: Length
+        kind: number
+        unit: km
+    style:
+      colour: '#0284c7'
+      weight: 1
+    build:
+      inputs:
+      - file: hydrorivers/HydroRIVERS_v10_sa_shp.zip
+        member: HydroRIVERS_v10_sa_shp/HydroRIVERS_v10_sa.shp
+        as: hydrorivers
+      clean:
+        select: HYRIV_ID,MAIN_RIV,ORD_STRA,ORD_FLOW,DIS_AV_CMS,LENGTH_KM
+        args: []
+      tile:
+        title: HydroRIVERS (South America)
+        description: River network, 15 arc-second, v1.0
+        maxzoom: 10
+        args:
+        - -j
+        - '{"*":["any",[">=","ORD_STRA",8],["all",[">=","$zoom",3],[">=","ORD_STRA",7]],["all",[">=","$zoom",5],[">=","ORD_STRA",6]],["all",[">=","$zoom",6],[">=","ORD_STRA",5]],["all",[">=","$zoom",7],[">=","ORD_STRA",4]],["all",[">=","$zoom",8],[">=","ORD_STRA",3]],["all",[">=","$zoom",9],[">=","ORD_STRA",2]],[">=","$zoom",10]]}'
+  osm_roads:
+    source:
+      publisher: OpenStreetMap contributors, packaged by Geofabrik
+      url: https://download.geofabrik.de/south-america/
+      version: latest-free shapefiles of 2026-08-24
+      fetched: '2026-08-24'
+      license:
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL),
+          via Geofabrik'
+        terms_url: https://www.openstreetmap.org/copyright
+      commercial: 'yes'
+      note: ODbL is share alike. The latest files change daily, so the checksum pins the snapshot.
+      sha256:
+        osm_roads/bolivia-latest-free.shp.zip: c94b5485aad2d6dee24e8c96cbb926a77e8f985816ef8090a342834d85b0c4f3
+        osm_roads/brazil-norte-latest-free.shp.zip: 7ffba9dab12c81e8cf788cebd6246d594f14b4b5d2b90eabc01a367462e1e9ba
+        osm_roads/colombia-latest-free.shp.zip: 7b668a7d9aa25031ef99f5ab1757907e7e5336c6fde9ea8092e672905f705b13
+        osm_roads/ecuador-latest-free.shp.zip: 22ffcb5608b0b3b88704c3fb7035a8e5d179200867f44b09674f110944630816
+        osm_roads/guyana-latest-free.shp.zip: 46e0b49be85f39fcaf705625a4ef57390fb035806556dae96555084ca4adb228
+        osm_roads/guyane-latest-free.shp.zip: 0bae987b44e0b8288d59c8f382e5d1fe7167e330f87a29c69467271d84e4fa31
+        osm_roads/peru-latest-free.shp.zip: fc529af0cf60b8b8de8c7019120f770895f9159667dd7a471dd2c7b7f44e0857
+        osm_roads/suriname-latest-free.shp.zip: 8af5a01432ebf0eaef45a6a8a8c19aa2a11bd7683f6af795902c326ecd750121
+        osm_roads/venezuela-latest-free.shp.zip: 1441cf5f8499b02a9ff80a6d93c294e680544cc5e75e93fdbfc6374000cb2a71
+    descriptor:
+      geometry: line
+      attributes:
+      - name: fclass
+        label: Road class
+        kind: category
+      - name: name
+        label: Name
+      - name: ref
+        label: Reference
+      - name: maxspeed
+        label: Speed limit
+        kind: number
+        unit: km/h
+    style:
+      colour: '#525252'
+      weight: 1.5
+      opacity: 0.9
+    build:
+      inputs:
+      - file: osm_roads/bolivia-latest-free.shp.zip
+        member: gis_osm_roads_free_1.shp
+        as: bolivia
+      - file: osm_roads/brazil-norte-latest-free.shp.zip
+        member: gis_osm_roads_free_1.shp
+        as: brazil-norte
+      - file: osm_roads/colombia-latest-free.shp.zip
+        member: gis_osm_roads_free_1.shp
+        as: colombia
+      - file: osm_roads/ecuador-latest-free.shp.zip
+        member: gis_osm_roads_free_1.shp
+        as: ecuador
+      - file: osm_roads/guyana-latest-free.shp.zip
+        member: gis_osm_roads_free_1.shp
+        as: guyana
+      - file: osm_roads/guyane-latest-free.shp.zip
+        member: gis_osm_roads_free_1.shp
+        as: guyane
+      - file: osm_roads/peru-latest-free.shp.zip
+        member: gis_osm_roads_free_1.shp
+        as: peru
+      - file: osm_roads/suriname-latest-free.shp.zip
+        member: gis_osm_roads_free_1.shp
+        as: suriname
+      - file: osm_roads/venezuela-latest-free.shp.zip
+        member: gis_osm_roads_free_1.shp
+        as: venezuela
+      clean:
+        select: fclass,name,ref,maxspeed
+        args:
+        - -where
+        - fclass IN ('motorway','motorway_link','trunk','trunk_link','primary','primary_link','secondary','secondary_link','tertiary','tertiary_link','unclassified','track')
+        - -nlt
+        - PROMOTE_TO_MULTI
+      tile:
+        title: OpenStreetMap roads (Amazon region)
+        description: Main roads, unclassified roads and tracks, Geofabrik extracts
+        maxzoom: 12
+        args:
+        - -Z4
+        - -j
+        - '{"*":["any",["in","fclass","motorway","motorway_link","trunk","trunk_link","primary","primary_link"],["all",[">=","$zoom",6],["in","fclass","secondary","secondary_link"]],["all",[">=","$zoom",8],["in","fclass","tertiary","tertiary_link"]],["all",[">=","$zoom",9],["==","fclass","unclassified"]],["all",[">=","$zoom",10],["==","fclass","track"]]]}'
+  gadm:
+    source:
+      publisher: GADM
+      url: https://geodata.ucdavis.edu/gadm/gadm4.1/gadm_410-gpkg.zip
+      version: '4.1'
+      fetched: '2026-08-24'
+      license:
+        attribution: <a href="https://gadm.org">GADM 4.1</a> (free for academic and other non commercial use)
+        terms_url: https://gadm.org/license.html
+      commercial: 'no'
+      sha256:
+        gadm/gadm_410-gpkg.zip: 4eb416375d9352654bb55f205cc710db3f0568503011724971be7eb6b4cc861c
+    descriptor:
+      geometry: line
+      attributes:
+      - name: country
+        label: Country
+        kind: category
+      - name: name_1
+        label: State or department
+      - name: name_2
+        label: Province or municipality
+      - name: type
+        label: Type
+        kind: category
+      - name: level
+        label: Level
+        kind: number
+    style:
+      colour: '#334155'
+      weight: 0.6
+      opacity: 0.8
+      rules:
+      - field: level
+        equals: 1
+        weight: 1.6
+    build:
+      inputs:
+      - file: gadm/gadm_410-gpkg.zip
+      clean:
+        countries:
+        - BOL
+        - BRA
+        - COL
+        - ECU
+        - GUY
+        - GUF
+        - PER
+        - SUR
+        - VEN
+        levels:
+        - 1
+        - 2
+      tile:
+        title: Administrative boundaries (GADM)
+        description: States and provinces or municipalities, nine Amazon countries, GADM 4.1
+        maxzoom: 12
+        args:
+        - -j
+        - '{"*":["any",["==","level",1],[">=","$zoom",6]]}'
+  population:
+    source:
+      publisher: Kontur
+      url: https://geodata-eu-central-1-kontur-public.s3.amazonaws.com/kontur_datasets/
+      version: '2023-11-01'
+      fetched: '2026-11-24'
+      license:
+        attribution: <a href="https://www.kontur.io/portfolio/population-dataset/">Kontur Population</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC
+          BY 4.0</a>), modified
+        terms_url: https://creativecommons.org/licenses/by/4.0/
+      commercial: 'yes'
+      sha256:
+        kontur_population/kontur_population_BO_20231101.gpkg.gz: 589846082da4506e3e29e72b1d34d4ab561277903f580ad6e9760113586a3281
+        kontur_population/kontur_population_BR_20231101.gpkg.gz: a8dd7a01f438d6c058dafe633b03ade532183e074e5af102feeb53377ad0e257
+        kontur_population/kontur_population_CO_20231101.gpkg.gz: 0b9be7d3f659094dce5c87b1f9299af14cac3e8add2c28f36870b69676defce1
+        kontur_population/kontur_population_EC_20231101.gpkg.gz: a2a3a8ad4b2a445c9df4c63385f9a89b65dffa5b391171a00861e05b75f37346
+        kontur_population/kontur_population_GF_20231101.gpkg.gz: 5c89078f85647da10bb400498e7cca6bda7ee5033801f77ccbaa45be1530cf53
+        kontur_population/kontur_population_GY_20231101.gpkg.gz: faec36d8698f43828088c5e04d533b3f155605a02d60a84ff22abb53e3e04d07
+        kontur_population/kontur_population_PE_20231101.gpkg.gz: 6cc1ec724a5733ba503d27245a38213314799d5eb5aa49e0f9621e69df38fca3
+        kontur_population/kontur_population_SR_20231101.gpkg.gz: b61611ba4642b34a4ce1f02699286a0fa06fba00d1674e630de80989f667d6a3
+        kontur_population/kontur_population_VE_20231101.gpkg.gz: c4d5e2a2b99a1c9850c8251e7541b624e0746511930a065bc1ac05a55cb88002
+    descriptor:
+      geometry: polygon
+      density: population_density
+      default_weight: population
+      attributes:
+      - name: population
+        label: Population
+        kind: number
+        unit: people
+        weight: true
+        max: 20000
+    style:
+      colour: '#a21caf'
+      weight: 1
+      fill: true
+      fill_opacity: 0.2
+      radius: 4
+    build:
+      inputs:
+      - file: kontur_population/kontur_population_BO_20231101.gpkg.gz
+        as: BO
+        layer: population
+      - file: kontur_population/kontur_population_BR_20231101.gpkg.gz
+        as: BR
+        layer: population
+      - file: kontur_population/kontur_population_CO_20231101.gpkg.gz
+        as: CO
+        layer: population
+      - file: kontur_population/kontur_population_EC_20231101.gpkg.gz
+        as: EC
+        layer: population
+      - file: kontur_population/kontur_population_GF_20231101.gpkg.gz
+        as: GF
+        layer: population
+      - file: kontur_population/kontur_population_GY_20231101.gpkg.gz
+        as: GY
+        layer: population
+      - file: kontur_population/kontur_population_PE_20231101.gpkg.gz
+        as: PE
+        layer: population
+      - file: kontur_population/kontur_population_SR_20231101.gpkg.gz
+        as: SR
+        layer: population
+      - file: kontur_population/kontur_population_VE_20231101.gpkg.gz
+        as: VE
+        layer: population
+      clean:
+        select: population
+        args:
+        - -t_srs
+        - EPSG:4326
+        precision: 6
+      tile:
+        title: Population (Kontur, 400 m)
+        description: People per 400 m hexagon, 2023
+        maxzoom: 12
+        args:
+        - -Z10
+        - -M
+        - '120000'
+        - --drop-densest-as-needed
+      density:
+        weight: population
+  species:
+    source:
+      publisher: GBIF
+      url: https://api.gbif.org/v1/occurrence/search
+      version: search API snapshot, IUCN CR and EN since 2000
+      fetched: '2026-11-24'
+      license:
+        attribution: <a href="https://www.gbif.org">GBIF.org</a> occurrence data, IUCN Red List categories
+        terms_url: https://www.gbif.org/terms
+      commercial: unclear
+      note: Each record has its own licence (CC0, CC BY or CC BY-NC), kept in the tiles. The search API gives no
+        DOI.
+      sha256:
+        gbif_threatened/BO.geojsonl: 5d784abd2db56587d380a5a8a17c565ec083de37694835e696d8161d0f81b43b
+        gbif_threatened/BR.geojsonl: d22300b33e845502d1092f3605215929e657ca076eb9e0ea126510b494d8dc13
+        gbif_threatened/CO.geojsonl: 5110473ec38047548bc39d84b04289efcd61ce46ce4f5fff3ace7072544e956a
+        gbif_threatened/EC.geojsonl: 9d83daab6b26b37230195eeb00d1aa6bd575721732111e9c77ed488ef940fe17
+        gbif_threatened/GF.geojsonl: af7b477eb9e146f2170f639b2c16ced1317fb960a1e3ecfdb234b29e32442713
+        gbif_threatened/GY.geojsonl: a7f484614065d8834f544c35dbb82ad1d7af1803cde414bcc0a0636b9fbf18ab
+        gbif_threatened/PE.geojsonl: 0346558b60fa9a12feaad25de0887c540b388cb21710016b97999e053fcd7622
+        gbif_threatened/SR.geojsonl: 140a7c3fab8cd90119c8da0e1eb1c6c83c6ad3507dcfa002c83d7385915ff493
+        gbif_threatened/VE.geojsonl: 9d6c37f486098c0107632be359e59c045227cc5636a3408ba65841348fc5437d
+    descriptor:
+      geometry: point
+      density: species_density
+      count_max: 500
+      attributes:
+      - name: species
+        label: Species
+      - name: family
+        label: Family
+        kind: category
+      - name: class
+        label: Class
+        kind: category
+      - name: category
+        label: IUCN category
+        kind: category
+      - name: year
+        label: Year
+        kind: number
+      - name: basisOfRecord
+        label: Record type
+        kind: category
+      - name: license
+        label: Licence
+        kind: category
+    style:
+      colour: '#047857'
+      weight: 1
+      fill: true
+      fill_opacity: 0.8
+      radius: 3
+    build:
+      inputs:
+      - file: gbif_threatened/*.geojsonl
+      clean:
+        select: species,family,class,category,year,basisOfRecord,license,gbif_id
+        args: []
+      tile:
+        title: Threatened species records (GBIF)
+        description: Occurrences of IUCN CR and EN species since 2000
+        maxzoom: 12
+        args:
+        - -r1
+        - --extend-zooms-if-still-dropping
+      density:
+        weight: 1
+  mrds:
+    source:
+      publisher: U.S. Geological Survey
+      url: https://mrdata.usgs.gov/mrds/mrds-trim.zip
+      version: mrds-trim snapshot
+      fetched: '2026-08-24'
+      license:
+        attribution: <a href="https://mrdata.usgs.gov/mrds/">USGS Mineral Resources Data System</a> (public domain)
+        terms_url: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
+      commercial: 'yes'
+      sha256:
+        usgs_mrds/mrds-trim.zip: f24f995faaa6f5c66415971b1bb0fa1906273adb37f82c1098266aece47f6a84
+    descriptor:
+      geometry: point
+      attributes:
+      - name: SITE_NAME
+        label: Site
+      - name: DEV_STAT
+        label: Development status
+        kind: category
+      - name: CODE_LIST
+        label: Commodities
+    style:
+      colour: '#be185d'
+      weight: 1
+      fill: true
+      fill_opacity: 0.8
+      radius: 3
+    build:
+      inputs:
+      - file: usgs_mrds/mrds-trim.zip
+        member: mrds-trim.shp
+        as: mrds
+      clean:
+        select: DEP_ID,SITE_NAME,DEV_STAT,CODE_LIST
+        args: []
+      tile:
+        title: USGS Mineral Deposits (MRDS)
+        description: Mineral Resources Data System, global mineral sites
+        maxzoom: 12
+        args:
+        - -r1
+        - --extend-zooms-if-still-dropping

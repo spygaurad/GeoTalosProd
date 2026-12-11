@@ -90,7 +90,7 @@ pmtiles:
     raisg_protected_areas: s3://reference-tiles/raisg_protected_areas.pmtiles
     raisg_mining: s3://reference-tiles/raisg_mining.pmtiles
     gfw_mining: s3://reference-tiles/gfw_mining.pmtiles
-    # Heatmap point tilesets (one point per mining polygon), see build_pmtiles.sh density()
+    # Heatmap point tilesets (one point per mining polygon), see recipes/common.py density()
     raisg_mining_density: s3://reference-tiles/raisg_mining_density.pmtiles
     gfw_mining_density: s3://reference-tiles/gfw_mining_density.pmtiles
     gfw_logging: s3://reference-tiles/gfw_logging.pmtiles

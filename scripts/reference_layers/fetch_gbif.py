@@ -2,7 +2,7 @@
 
     python scripts/reference_layers/fetch_gbif.py OUT_DIR
 
-Writes OUT_DIR/<country>.geojsonl, one point per record, for build_pmtiles.sh species.
+Writes OUT_DIR/<country>.geojsonl, one point per record, for recipes/species.py.
 Uses the public search API (no account), one query per country and year since 2000, inside a
 box around the Amazon. Paging deep into one big query gets slow, and the search API stops at
 100,000 records per query; one year per query keeps both small. A country file that already

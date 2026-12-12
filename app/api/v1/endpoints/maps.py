@@ -224,18 +224,15 @@ async def list_map_dataset_items_in_aoi(
     service = MapService(db)
     await service.get_map(map_id, organization_id=org_id)
 
-    dataset_ids = set(
-        (
-            await db.execute(
-                select(MapLayer.dataset_id).where(
-                    MapLayer.map_id == map_id,
-                    MapLayer.dataset_id.is_not(None),
-                )
-            )
-        ).scalars().all()
+    # A dataset picked in the AOI panel is not necessarily a saved map layer (it is only
+    # part of the AOI's selection), so requiring a map layer made this lookup 404 and the
+    # AOI panel showed "No AOI items found". Ownership by the caller's org is what
+    # matters; the items query below also filters on it.
+    owned = await db.scalar(
+        select(Dataset.id).where(Dataset.id == dataset_id, Dataset.organization_id == org_id)
     )
-    if dataset_id not in dataset_ids:
-        raise HTTPException(status_code=404, detail="Dataset not found on this map")
+    if owned is None:
+        raise HTTPException(status_code=404, detail="Dataset not found")
 
     geom_expr = func.ST_GeomFromGeoJSON(cast(DatasetItem.geometry, Text))
     envelope = func.ST_MakeEnvelope(bbox_4326[0], bbox_4326[1], bbox_4326[2], bbox_4326[3], 4326)

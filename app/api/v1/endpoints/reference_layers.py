@@ -1,25 +1,25 @@
-"""Public reference layers: global, read-only vector tiles shown in the map's
-"Reference layers" panel.
+"""Public reference layers: the global catalog shown in the map's "Reference layers" panel.
 
-Two kinds of source, the same for every organization (no org check on reads, tiles are
-publicly cacheable; callers still need a signed-in session):
-
-Every layer, of either kind, is a row in reference.layers: that is what the list returns
-and what a map saves a reference to (map_layers.reference_layer_id).
+The same for every organization (no org check on reads, tiles are publicly cacheable;
+callers still need a signed-in session). Every layer is a row in reference.layers with
+its descriptor, default style and source (reference.sources): that is what the list
+returns and what a map or project links to. Nothing about a layer is in code.
 
 * Small layers live in PostGIS (the `reference` schema) and are served live by Martin.
-  Only the names in REFERENCE_LAYERS are ever forwarded to Martin, so this route can
-  never reach the private annotation sources on the same Martin. Ramsar is the one
-  today; `PUT /reference-layers/ramsar/data` loads it.
-* Large layers are PMTiles files in the MinIO reference-tiles bucket, registered in
-  `reference.layers` and read by this API with range requests
-  (app/services/pmtiles_reader.py). Adding one needs no Martin change or restart.
+  Only Martin function sources in the reference schema (infra/docker/martin/config.yaml)
+  are ever forwarded, so this route can never reach the private annotation sources on
+  the same Martin. Ramsar is the one today; `PUT /reference-layers/ramsar/data` loads it.
+* Large layers are PMTiles files in the MinIO reference-tiles bucket, read by this API
+  with range requests (app/services/pmtiles_reader.py). Adding one needs no Martin
+  change or restart. A heatmap point tileset is a row of its own (density_of).
 
-Writes are limited to admins of REFERENCE_LAYERS_ADMIN_ORG_ID (any org admin when that
-is unset and ENVIRONMENT=development), because the result is visible to every tenant.
+Writes are limited to admins of the platform organization (require_platform_admin),
+because the result is visible to every tenant. Projects restyle a layer through
+project_layers (app/api/v1/endpoints/project_layers.py), never the global row.
 """
 
 import asyncio
+import gzip
 import json
 import logging
 import math
@@ -34,52 +34,36 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_session, require_org_role
+from app.api.deps import get_current_user, get_session, require_platform_admin
 from app.config import settings
 from app.core.exceptions import bad_request, conflict, not_found
-from app.models.reference_layer import ReferenceLayer
+from app.models.reference_layer import ReferenceLayer, ReferenceSource
 from app.models.user import User
 from app.schemas.reference_layer import (
+    CatalogSeedReport,
     ReferenceLayerAdminRead,
     ReferenceLayerRead,
     ReferenceLayerRegister,
     ReferenceLayerUpdate,
     ReferenceUploadInitiate,
     ReferenceUploadInitiated,
+    SourceCreate,
+    SourceRead,
+    SourceUpdate,
 )
 from app.services import pmtiles_reader as pm
+from app.services import reference_catalog as catalog
 from app.services import reference_layer_service as svc
-from app.services.tile_proxy import forward_tile
+from app.services.tile_proxy import forward_tile, gzip_if_accepted
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/reference-layers", tags=["reference-layers"])
 
-# Martin source ids served live from PostGIS (registry rows with kind 'postgis').
-# Add one entry per small layer.
-REFERENCE_LAYERS: tuple[str, ...] = (
-    "ramsar",  # PostGIS, reference.ramsar
-)
-
 # Tilesets only change when a layer is replaced, and a replacement is a new upload with a
 # new `v` in the tile URL, so one day is a safe browser cache lifetime.
 _CACHE_CONTROL = "public, max-age=86400"
 _RAMSAR_MAX_BYTES = 1024**3
-
-
-async def require_reference_admin(
-    org_id: UUID = Depends(require_org_role("org:admin")),
-) -> UUID:
-    configured = settings.REFERENCE_LAYERS_ADMIN_ORG_ID.strip().lower()
-    if configured:
-        if str(org_id) != configured:
-            raise HTTPException(status_code=403, detail="Only the platform organization can manage reference layers")
-    elif settings.ENVIRONMENT != "development":
-        raise HTTPException(
-            status_code=403,
-            detail="Reference layer management is disabled: set REFERENCE_LAYERS_ADMIN_ORG_ID",
-        )
-    return org_id
 
 
 def _check_bounds(z: int, x: int, y: int) -> None:
@@ -92,41 +76,17 @@ def _check_bounds(z: int, x: int, y: int) -> None:
 
 # ── Reading ───────────────────────────────────────────────────────────────────
 
-def _public(layer: ReferenceLayer) -> ReferenceLayerRead:
-    tile_url = f"/api/v1/reference-layers/{layer.name}/tiles/{{z}}/{{x}}/{{y}}.pbf"
-    if layer.kind == "pmtiles":
-        # `v` changes when the layer is edited, so browsers refetch after a replacement.
-        tile_url += f"?v={int(layer.updated_at.timestamp())}"
-    return ReferenceLayerRead(
-        id=layer.id,
-        name=layer.name,
-        title=layer.title,
-        description=layer.description,
-        attribution=layer.attribution,
-        license=layer.license,
-        source_url=layer.source_url,
-        kind=layer.kind,
-        format=layer.tile_type or "mvt",
-        geometry_type=layer.geometry_type,
-        minzoom=layer.min_zoom or 0,
-        maxzoom=layer.max_zoom if layer.max_zoom is not None else 14,
-        bounds=layer.bounds,
-        vector_layers=layer.vector_layers,
-        tile_url=tile_url,
-    )
-
-
 @router.get("")
 async def list_reference_layers(db: AsyncSession = Depends(get_session)) -> dict:
-    """Every published layer with what the map needs to draw it and show its attributes."""
-    layers = (
-        await db.execute(
-            select(ReferenceLayer)
-            .where(ReferenceLayer.status == "ready", ReferenceLayer.is_active.is_(True))
-            .order_by(ReferenceLayer.title)
-        )
-    ).scalars()
-    return {"items": [_public(layer) for layer in layers]}
+    """Every published layer with what the map needs to draw it, its attributes and source."""
+    rows = await catalog.listed_layers(db)
+    return {"items": [ReferenceLayerRead(**catalog.public_view(*row)) for row in rows]}
+
+
+@router.get("/sources", response_model=list[SourceRead])
+async def list_sources(db: AsyncSession = Depends(get_session)):
+    """Where the public data came from, its licence and whether commercial use is allowed."""
+    return list((await db.execute(select(ReferenceSource).order_by(ReferenceSource.key))).scalars())
 
 
 @router.get("/{name}/tiles/{z}/{x}/{y}.pbf", response_class=Response)
@@ -143,9 +103,9 @@ async def get_reference_layer_tile(
     _check_bounds(z, x, y)
 
     if served.kind == "postgis":
-        # Only names in REFERENCE_LAYERS ever reach Martin, whatever the registry says,
+        # Only reference-schema functions ever reach Martin, whatever the registry says,
         # so the private annotation sources on the same Martin stay unreachable.
-        if name not in REFERENCE_LAYERS:
+        if name not in catalog.martin_reference_functions():
             raise HTTPException(status_code=404, detail="Reference layer not found")
         response = await forward_tile(
             request.app.state.martin_client,
@@ -153,7 +113,7 @@ async def get_reference_layer_tile(
             default_content_type=served.content_type,
         )
         response.headers["Cache-Control"] = _CACHE_CONTROL
-        return response
+        return gzip_if_accepted(request, response)
 
     try:
         data = await asyncio.to_thread(svc.get_tile, served.key, z, x, y)
@@ -164,7 +124,12 @@ async def get_reference_layer_tile(
         return Response(status_code=204, headers={"Cache-Control": _CACHE_CONTROL})
     headers = {"Cache-Control": _CACHE_CONTROL}
     if served.tile_compression == "gzip":
-        headers["Content-Encoding"] = "gzip"
+        # Stored gzipped: sent as is to clients that accept it, unzipped for the rest.
+        headers["Vary"] = "Accept-Encoding"
+        if "gzip" in request.headers.get("accept-encoding", "").lower():
+            headers["Content-Encoding"] = "gzip"
+        else:
+            data = gzip.decompress(data)
     return Response(content=data, media_type=served.content_type, headers=headers)
 
 
@@ -172,7 +137,7 @@ async def get_reference_layer_tile(
 
 @router.get("/admin", response_model=list[ReferenceLayerAdminRead])
 async def list_all_reference_layers(
-    _admin: UUID = Depends(require_reference_admin),
+    _admin: UUID = Depends(require_platform_admin),
     db: AsyncSession = Depends(get_session),
 ):
     """Every uploaded layer, including inactive and failed ones."""
@@ -192,7 +157,7 @@ async def _get_layer(db: AsyncSession, name: str) -> ReferenceLayer:
 @router.post("/uploads", response_model=ReferenceUploadInitiated, status_code=status.HTTP_201_CREATED)
 async def initiate_reference_upload(
     payload: ReferenceUploadInitiate,
-    _admin: UUID = Depends(require_reference_admin),
+    _admin: UUID = Depends(require_platform_admin),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_session),
 ):
@@ -252,7 +217,7 @@ async def upload_reference_part(
     layer_id: UUID,
     part_number: int,
     request: Request,
-    _admin: UUID = Depends(require_reference_admin),
+    _admin: UUID = Depends(require_platform_admin),
     db: AsyncSession = Depends(get_session),
 ):
     """Proxy one raw part to object storage (the browser never talks to MinIO)."""
@@ -271,7 +236,7 @@ async def upload_reference_part(
 @router.post("/uploads/{layer_id}/complete", response_model=ReferenceLayerAdminRead)
 async def complete_reference_upload(
     layer_id: UUID,
-    _admin: UUID = Depends(require_reference_admin),
+    _admin: UUID = Depends(require_platform_admin),
     db: AsyncSession = Depends(get_session),
 ):
     """Finish the upload, validate the PMTiles file and publish the layer."""
@@ -295,7 +260,7 @@ async def complete_reference_upload(
 @router.delete("/uploads/{layer_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def abort_reference_upload(
     layer_id: UUID,
-    _admin: UUID = Depends(require_reference_admin),
+    _admin: UUID = Depends(require_platform_admin),
     db: AsyncSession = Depends(get_session),
 ):
     layer = await _uploading_layer(db, layer_id)
@@ -309,7 +274,7 @@ async def abort_reference_upload(
 @router.post("/register", response_model=ReferenceLayerAdminRead, status_code=status.HTTP_201_CREATED)
 async def register_reference_layer(
     payload: ReferenceLayerRegister,
-    _admin: UUID = Depends(require_reference_admin),
+    _admin: UUID = Depends(require_platform_admin),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_session),
 ):
@@ -348,24 +313,94 @@ async def register_reference_layer(
 async def update_reference_layer(
     name: str,
     payload: ReferenceLayerUpdate,
-    _admin: UUID = Depends(require_reference_admin),
+    _admin: UUID = Depends(require_platform_admin),
     db: AsyncSession = Depends(get_session),
 ):
-    """Edit the label fields, or hide/show a layer with `is_active`.
+    """Edit the label fields, descriptor, default style or source, or hide/show a layer
+    with `is_active`.
 
     The file is never deleted (stored files are immutable); a hidden layer just stops
     being listed and served.
     """
     layer = await _get_layer(db, name)
-    changes = payload.model_dump(exclude_unset=True)
+    changes = payload.model_dump(exclude_unset=True, exclude_none=False)
     if changes.get("is_active") and layer.status != "ready":
         raise bad_request("Only a layer whose upload completed can be activated")
+    if "source_key" in changes:
+        key = changes.pop("source_key")
+        layer.source_id = None if key is None else (await _get_source(db, key)).id
+    for field in ("descriptor", "default_style"):
+        if field in changes:
+            value = getattr(payload, field)
+            changes[field] = value.model_dump(exclude_none=True) if value is not None else {}
     for field, value in changes.items():
         setattr(layer, field, value)
     await db.commit()
     svc.invalidate_cache()
     await db.refresh(layer)
     return layer
+
+
+# ── Sources and the seed manifest (platform admins) ──────────────────────────
+
+async def _get_source(db: AsyncSession, key: str) -> ReferenceSource:
+    source = (await db.execute(select(ReferenceSource).where(ReferenceSource.key == key))).scalar_one_or_none()
+    if source is None:
+        raise not_found("Reference source")
+    return source
+
+
+@router.post("/admin/sources", response_model=SourceRead, status_code=status.HTTP_201_CREATED)
+async def create_source(
+    payload: SourceCreate,
+    _admin: UUID = Depends(require_platform_admin),
+    db: AsyncSession = Depends(get_session),
+):
+    values = payload.model_dump(exclude_none=True)
+    source = ReferenceSource(**values)
+    db.add(source)
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise conflict(f"A reference source with key '{payload.key}' already exists") from exc
+    await db.refresh(source)
+    return source
+
+
+@router.patch("/admin/sources/{key}", response_model=SourceRead)
+async def update_source(
+    key: str,
+    payload: SourceUpdate,
+    _admin: UUID = Depends(require_platform_admin),
+    db: AsyncSession = Depends(get_session),
+):
+    source = await _get_source(db, key)
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        if field in ("publisher", "access", "license", "commercial") and value is None:
+            raise bad_request(f"{field} cannot be empty")
+        setattr(source, field, value)
+    await db.commit()
+    await db.refresh(source)
+    return source
+
+
+@router.post("/admin/seed", response_model=CatalogSeedReport)
+async def seed_catalog(
+    _admin: UUID = Depends(require_platform_admin),
+    db: AsyncSession = Depends(get_session),
+):
+    """Load scripts/reference_layers/catalog_seed.yaml into the registry: sources,
+    descriptors and default styles, and register built PMTiles files found in the
+    bucket. Safe to rerun; existing rows keep their file and visibility."""
+    try:
+        report = await catalog.seed_from_manifest(db, await asyncio.to_thread(catalog.load_manifest))
+    except catalog.ManifestError as exc:
+        await db.rollback()
+        raise bad_request(str(exc)) from exc
+    await db.commit()
+    svc.invalidate_cache()
+    return report
 
 
 # ── Ramsar (PostGIS) ──────────────────────────────────────────────────────────
@@ -410,7 +445,7 @@ def _read_geojson(path: str) -> list[dict]:
 @router.put("/ramsar/data")
 async def load_ramsar(
     request: Request,
-    _admin: UUID = Depends(require_reference_admin),
+    _admin: UUID = Depends(require_platform_admin),
     db: AsyncSession = Depends(get_session),
 ):
     """Replace reference.ramsar with the polygons in the request body (GeoJSON FeatureCollection).

@@ -68,8 +68,9 @@ postgres:
       function: feature_layer_mvt
 
     # Public reference layer served live from PostGIS (migration 074). Small layers
-    # only. Only names in REFERENCE_LAYERS (app/api/v1/endpoints/reference_layers.py)
-    # are exposed by the API. Large PMTiles layers are not served by Martin.
+    # only. The API forwards only function sources with schema `reference` (and a
+    # registry row of kind postgis), so keep private sources out of that schema.
+    # Large PMTiles layers are served by the API itself, not Martin.
     ramsar:
       schema: reference
       function: ramsar_mvt

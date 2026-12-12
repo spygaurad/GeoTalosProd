@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.db.session import AsyncSessionLocal
 from app.middleware.rls import set_rls_context
 from app.models.user import User
@@ -140,3 +141,21 @@ def require_org_role(min_role: str):
         return org_id
 
     return _check
+
+
+def platform_org_id() -> str:
+    """The configured platform organization id, lowercased ('' when unset)."""
+    return (settings.PLATFORM_ORG_ID or settings.REFERENCE_LAYERS_ADMIN_ORG_ID).strip().lower()
+
+
+async def require_platform_admin(
+    org_id: uuid.UUID = Depends(require_org_role("org:admin")),
+) -> uuid.UUID:
+    """Admins of the platform organization only: global resources are visible to every tenant."""
+    configured = platform_org_id()
+    if configured:
+        if str(org_id) != configured:
+            raise HTTPException(status_code=403, detail="Only the platform organization can manage global resources")
+    elif settings.ENVIRONMENT != "development":
+        raise HTTPException(status_code=403, detail="Global resource management is disabled: set PLATFORM_ORG_ID")
+    return org_id

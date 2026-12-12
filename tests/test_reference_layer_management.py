@@ -21,7 +21,7 @@ def _clean_cache():
 
 @pytest.fixture()
 def admin_org(monkeypatch):
-    monkeypatch.setattr(settings, "REFERENCE_LAYERS_ADMIN_ORG_ID", _ORG)
+    monkeypatch.setattr(settings, "PLATFORM_ORG_ID", _ORG)
 
 
 def test_tile_for_registered_layer_reads_pmtiles(client, monkeypatch):
@@ -35,6 +35,9 @@ def test_tile_for_registered_layer_reads_pmtiles(client, monkeypatch):
     assert ok.content == b"mvt-bytes"  # the client undoes the gzip, as a browser does
     assert ok.headers["content-type"] == "application/x-protobuf"
     assert ok.headers["cache-control"] == "public, max-age=86400"
+
+    raw = client.get("/api/v1/reference-layers/cofopri/tiles/3/5/2.pbf", headers={"Accept-Encoding": "identity"})
+    assert "content-encoding" not in raw.headers and raw.content == b"mvt-bytes"  # unzipped for this client
 
     empty = client.get("/api/v1/reference-layers/cofopri/tiles/3/0/0.pbf")
     assert empty.status_code == 204
@@ -62,14 +65,39 @@ def test_storage_failure_is_a_502(client, monkeypatch):
 
 
 def test_management_is_forbidden_when_no_platform_org_configured(client, monkeypatch):
+    monkeypatch.setattr(settings, "PLATFORM_ORG_ID", "")
     monkeypatch.setattr(settings, "REFERENCE_LAYERS_ADMIN_ORG_ID", "")
     monkeypatch.setattr(settings, "ENVIRONMENT", "staging")
     r = client.post("/api/v1/reference-layers/register", json={"name": "abc", "title": "t", "s3_key": "k"})
     assert r.status_code == 403
 
 
-def test_management_is_forbidden_for_other_orgs(client, monkeypatch):
-    monkeypatch.setattr(settings, "REFERENCE_LAYERS_ADMIN_ORG_ID", "11111111-1111-1111-1111-111111111111")
+_OTHER = "11111111-1111-1111-1111-111111111111"
+
+
+@pytest.mark.parametrize(
+    "method,path,body",
+    [
+        ("get", "/api/v1/reference-layers/admin", None),
+        ("post", "/api/v1/reference-layers/register", {"name": "abc", "title": "t", "s3_key": "k"}),
+        ("post", "/api/v1/reference-layers/uploads", {"name": "abc", "title": "t", "filename": "a.pmtiles", "file_size": 1}),
+        ("patch", "/api/v1/reference-layers/ramsar", {"title": "x"}),
+        ("put", "/api/v1/reference-layers/ramsar/data", None),
+        ("post", "/api/v1/reference-layers/admin/seed", None),
+        ("post", "/api/v1/reference-layers/admin/sources",
+         {"key": "abc", "publisher": "P", "license": {"attribution": "A"}}),
+        ("patch", "/api/v1/reference-layers/admin/sources/abc", {"note": "x"}),
+    ],
+)
+def test_every_catalog_write_is_forbidden_for_other_orgs(client, monkeypatch, method, path, body):
+    monkeypatch.setattr(settings, "PLATFORM_ORG_ID", _OTHER)
+    kwargs = {"json": body} if body is not None else {}
+    assert getattr(client, method)(path, **kwargs).status_code == 403
+
+
+def test_old_admin_org_setting_still_works(client, monkeypatch):
+    monkeypatch.setattr(settings, "PLATFORM_ORG_ID", "")
+    monkeypatch.setattr(settings, "REFERENCE_LAYERS_ADMIN_ORG_ID", _OTHER)
     assert client.get("/api/v1/reference-layers/admin").status_code == 403
 
 

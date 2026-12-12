@@ -3,8 +3,9 @@
 # download: base URL of the pinned files. Left out when that version cannot be downloaded again
 # (live services, "latest" files, dead links): the saved snapshot must be in SRC.
 # commercial: may the data be redistributed commercially (yes, no or unclear).
-# descriptor: what the API tells the UI (app/services/reference_layer_meta.py loads it).
-# style: default map style. A colour the user picks replaces the colour and the colour rules.
+# descriptor: what the API tells the UI. style: default map style. A colour the user picks
+# replaces the colour and the colour rules. Both are validated by app/services/reference_layer_meta.py
+# and loaded into reference.layers by the seed (app/services/reference_catalog.py).
 # build: how scripts/reference_layers/recipes/<name>.py cleans and tiles the files.
 layers:
   ramsar:

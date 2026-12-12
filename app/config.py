@@ -40,8 +40,11 @@ class Settings(BaseSettings):
     REDIS_URL: str = ""
     # ── Public reference layers (PMTiles in object storage) ──────────────────
     REFERENCE_TILES_BUCKET: str = "reference-tiles"
-    # Organization whose admins may upload/change global reference layers. Empty:
-    # allowed only when ENVIRONMENT=development (any org admin), refused otherwise.
+    # The platform organization: its admins manage every global resource (the public
+    # reference catalog, its sources and styles). Empty: allowed only when
+    # ENVIRONMENT=development (any org admin), refused otherwise.
+    PLATFORM_ORG_ID: str = ""
+    # Old name of PLATFORM_ORG_ID, still read when that is unset. Remove after one release.
     REFERENCE_LAYERS_ADMIN_ORG_ID: str = ""
     REFERENCE_LAYER_MAX_BYTES: int = 5 * 1024**3
 

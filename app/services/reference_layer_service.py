@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 PART_SIZE = 50 * 1024 * 1024  # S3 minimum is 5 MiB for every part but the last
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_]{1,62}$")
 # Martin-served layers use these names; an uploaded layer must not shadow them.
-RESERVED_NAMES = frozenset({"ramsar", "uploads", "register", "admin"})
+RESERVED_NAMES = frozenset({"ramsar", "uploads", "register", "admin", "sources"})
 
 _COMPRESSION_NAMES = {pm.COMPRESSION_NONE: "none", pm.COMPRESSION_GZIP: "gzip"}
 _TILE_TYPES = {1: "mvt", 2: "png", 3: "jpeg", 4: "webp", 5: "avif"}

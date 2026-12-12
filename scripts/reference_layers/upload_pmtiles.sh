@@ -3,8 +3,8 @@
 #
 #   scripts/reference_layers/upload_pmtiles.sh [file.pmtiles ...]    (default: data/reference-tiles/*.pmtiles)
 #
-# Martin reads them from s3://reference-tiles/<name>.pmtiles (infra/docker/martin/config.yaml);
-# restart Martin after uploading a new file. Needs the stack running and Docker.
+# The catalog seed (python -m app.services.reference_catalog) publishes <name>.pmtiles from the
+# bucket root; ingest_pmtiles.py uploads and registers in one step. Needs the stack and Docker.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 set -a; [[ -f .env ]] && source .env; set +a

@@ -90,8 +90,9 @@ x-app-env: &app-env
   INTERNAL_API_KEY: ${INTERNAL_API_KEY:-}
   # Security
   API_KEY_SALT: ${API_KEY_SALT:?set API_KEY_SALT in .env}
-  # Org whose admins may manage global reference layers (empty = development only)
-  REFERENCE_LAYERS_ADMIN_ORG_ID: ${REFERENCE_LAYERS_ADMIN_ORG_ID:-}
+  # Platform org: its admins manage the global reference catalog (empty = development only)
+  PLATFORM_ORG_ID: ${PLATFORM_ORG_ID:-}
+  REFERENCE_LAYERS_ADMIN_ORG_ID: ${REFERENCE_LAYERS_ADMIN_ORG_ID:-}  # old name, fallback
   # Runtime
   ENVIRONMENT: ${ENVIRONMENT:-development}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}

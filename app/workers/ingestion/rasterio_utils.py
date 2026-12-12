@@ -23,6 +23,10 @@ _BAND_NAME_MAP: dict[str, str] = {
     "b05": "rededge1", "b06": "rededge2", "b07": "rededge3",
     "b08": "nir", "b8a": "nir08", "b09": "watervapor",
     "b10": "cirrus", "b11": "swir16", "b12": "swir22",
+    # Unpadded names as written by Google Earth Engine exports (B2, B3, B4, B8, ...)
+    "b1": "coastal", "b2": "blue", "b3": "green", "b4": "red",
+    "b5": "rededge1", "b6": "rededge2", "b7": "rededge3",
+    "b8": "nir", "b9": "watervapor",
     # Landsat 8/9
     "sr_b1": "coastal", "sr_b2": "blue", "sr_b3": "green", "sr_b4": "red",
     "sr_b5": "nir", "sr_b6": "swir16", "sr_b7": "swir22",
@@ -433,7 +437,9 @@ def _classify_data_category(
         return "rgb_16bit" if is_16bit else "rgb"
     if is_float and band_count == 1:
         return "dem"
-    if is_gray or band_count == 1:
+    # The first band of a multi-band raster is often tagged "gray" (e.g. Earth Engine
+    # exports); only a true single-band raster is grayscale.
+    if band_count == 1 or (is_gray and band_count < 4):
         return "grayscale_16bit" if is_16bit else "grayscale"
     if band_count >= 4:
         return "multispectral"
@@ -589,15 +595,16 @@ def _detect_segmentation_presets(
     class_values = [int(round(v)) for v in uniques.tolist()]
 
     colormap: dict[str, list[int]] = {}
-    palette_idx = 0
     for iv in class_values:
         key = str(iv)
         if iv == 0:
             # Background / no-class → fully transparent.
             colormap[key] = [0, 0, 0, 0]
         else:
-            r, g, b = SEGMENTATION_PALETTE[palette_idx % len(SEGMENTATION_PALETTE)]
-            palette_idx += 1
+            # Colour by class value (not by rank among values present) so a time
+            # series keeps one colour per class even when a class is absent from
+            # some items.
+            r, g, b = SEGMENTATION_PALETTE[(abs(iv) - 1) % len(SEGMENTATION_PALETTE)]
             colormap[key] = [r, g, b, 255]
 
     if not colormap:

@@ -15,11 +15,13 @@ class MapLayer(Base):
         Index("idx_map_layers_dataset", "dataset_id"),
         Index("idx_map_layers_style", "style_id"),
         Index("idx_map_layers_annotation_set", "annotation_set_id"),
+        Index("idx_map_layers_reference_layer", "reference_layer_id"),
         CheckConstraint(
             "(source_type = 'dataset' AND dataset_id IS NOT NULL AND stac_item_id IS NULL AND tile_service_url IS NULL AND tile_source_id IS NULL AND annotation_set_id IS NULL) OR "
             "(source_type = 'stac_item' AND stac_item_id IS NOT NULL AND dataset_id IS NULL AND tile_service_url IS NULL AND tile_source_id IS NULL AND annotation_set_id IS NULL) OR "
             "(source_type = 'tile_service' AND (tile_service_url IS NOT NULL OR tile_source_id IS NOT NULL) AND dataset_id IS NULL AND stac_item_id IS NULL AND annotation_set_id IS NULL) OR "
-            "(source_type = 'annotation_set' AND annotation_set_id IS NOT NULL AND dataset_id IS NULL AND stac_item_id IS NULL AND tile_service_url IS NULL AND tile_source_id IS NULL)",
+            "(source_type = 'annotation_set' AND annotation_set_id IS NOT NULL AND dataset_id IS NULL AND stac_item_id IS NULL AND tile_service_url IS NULL AND tile_source_id IS NULL) OR "
+            "(source_type = 'reference_layer' AND reference_layer_id IS NOT NULL)",
             name="ck_map_layers_source",
         ),
     )
@@ -42,6 +44,9 @@ class MapLayer(Base):
     )
     annotation_set_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("annotation_sets.id", ondelete="CASCADE"), nullable=True
+    )
+    reference_layer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("reference.layers.id", ondelete="CASCADE"), nullable=True
     )
     style_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("styles.id", ondelete="SET NULL"), nullable=True

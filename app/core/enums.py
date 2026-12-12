@@ -51,6 +51,7 @@ class MapLayerSourceType(StrEnum):
     STAC_ITEM = "stac_item"       # single STAC item
     TILE_SERVICE = "tile_service" # external XYZ / WMS URL
     ANNOTATION_SET = "annotation_set"  # raster mask or vector GeoJSON from an annotation set
+    REFERENCE_LAYER = "reference_layer"  # public reference layer (reference.layers), served as tiles
 
 
 class MapLayerType(StrEnum):

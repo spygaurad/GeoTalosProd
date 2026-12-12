@@ -25,7 +25,7 @@ def admin_org(monkeypatch):
 
 
 def test_tile_for_registered_layer_reads_pmtiles(client, monkeypatch):
-    monkeypatch.setattr(svc, "served_layer", AsyncMock(return_value=svc.ServedLayer("k/a.pmtiles", "gzip")))
+    monkeypatch.setattr(svc, "served_layer", AsyncMock(return_value=svc.ServedLayer("pmtiles", "k/a.pmtiles", "gzip", "mvt")))
     stored = gzip.compress(b"mvt-bytes")
     monkeypatch.setattr(svc, "get_tile", lambda key, z, x, y: stored if (key, z, x, y) == ("k/a.pmtiles", 3, 5, 2) else None)
 
@@ -46,7 +46,7 @@ def test_tile_for_unknown_or_hidden_layer_is_404(client, monkeypatch):
 
 
 def test_tile_out_of_bounds_for_registered_layer(client, monkeypatch):
-    monkeypatch.setattr(svc, "served_layer", AsyncMock(return_value=svc.ServedLayer("k", "gzip")))
+    monkeypatch.setattr(svc, "served_layer", AsyncMock(return_value=svc.ServedLayer("pmtiles", "k", "gzip", "mvt")))
     assert client.get("/api/v1/reference-layers/cofopri/tiles/2/4/0.pbf").status_code == 422
 
 
@@ -56,7 +56,7 @@ def test_storage_failure_is_a_502(client, monkeypatch):
     def boom(*a):
         raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "x"}}, "GetObject")
 
-    monkeypatch.setattr(svc, "served_layer", AsyncMock(return_value=svc.ServedLayer("k", "gzip")))
+    monkeypatch.setattr(svc, "served_layer", AsyncMock(return_value=svc.ServedLayer("pmtiles", "k", "gzip", "mvt")))
     monkeypatch.setattr(svc, "get_tile", boom)
     assert client.get("/api/v1/reference-layers/cofopri/tiles/0/0/0.pbf").status_code == 502
 
@@ -122,7 +122,7 @@ def test_register_rejects_a_non_pmtiles_object(client, admin_org, monkeypatch):
     assert "PMTiles" in r.json()["detail"]
 
 
-def test_inspect_accepts_mvt_and_rejects_raster(monkeypatch):
+def test_inspect_accepts_mvt_and_rejects_unknown_tile_type(monkeypatch):
     from app.services import pmtiles_reader as pm
     from tests.pmtiles_builder import build_pmtiles
 
@@ -135,9 +135,9 @@ def test_inspect_accepts_mvt_and_rejects_raster(monkeypatch):
     assert (info.min_zoom, info.max_zoom, info.tile_compression, info.attribution) == (0, 2, "gzip", "A")
     assert info.bounds == [-180.0, -85.0, 180.0, 85.0]
 
-    serve(build_pmtiles({(0, 0, 0): b"a"}, tile_type=2))
+    serve(build_pmtiles({(0, 0, 0): b"a"}, tile_type=0))
     with pytest.raises(pm.PMTilesError):
-        svc.inspect("raster.pmtiles")
+        svc.inspect("unknown.pmtiles")
 
 
 def test_ramsar_row_maps_shapefile_and_wfs_names():
@@ -151,3 +151,37 @@ def test_ramsar_row_maps_shapefile_and_wfs_names():
 def test_ramsar_row_skips_non_polygons():
     assert rl.ramsar_row({"geometry": {"type": "Point", "coordinates": [0, 0]}, "properties": {}}) is None
     assert rl.ramsar_row({"geometry": None, "properties": {}}) is None
+
+
+def test_raster_tile_is_served_with_its_image_type_and_no_content_encoding(client, monkeypatch):
+    monkeypatch.setattr(
+        svc, "served_layer", AsyncMock(return_value=svc.ServedLayer("pmtiles", "k/c.pmtiles", "none", "png"))
+    )
+    monkeypatch.setattr(svc, "get_tile", lambda key, z, x, y: b"\x89PNG-bytes")
+
+    r = client.get("/api/v1/reference-layers/landcover/tiles/1/0/0.pbf")
+
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/png"
+    assert "content-encoding" not in r.headers
+    assert r.content == b"\x89PNG-bytes"
+
+
+def test_inspect_reports_geometry_type_and_raster_format(monkeypatch):
+    from tests.pmtiles_builder import build_pmtiles
+
+    def serve(blob):
+        monkeypatch.setattr(svc, "_range_getter", lambda key: (lambda off, ln: blob[off : off + ln]))
+        monkeypatch.setattr(svc, "object_size", lambda key: len(blob))
+
+    meta = {"vector_layers": [{"id": "a", "fields": {"n": "String"}}], "tilestats": {"layers": [{"geometry": "MultiPolygon"}]}}
+    serve(build_pmtiles({(0, 0, 0): b"a"}, metadata=meta))
+    assert svc.inspect("v.pmtiles").geometry_type == "Polygon"
+
+    mixed = {"tilestats": {"layers": [{"geometry": "Point"}, {"geometry": "LineString"}]}}
+    serve(build_pmtiles({(0, 0, 0): b"a"}, metadata=mixed))
+    assert svc.inspect("m.pmtiles").geometry_type == "Mixed"
+
+    serve(build_pmtiles({(0, 0, 0): b"png"}, tile_type=2, tile_compression=1))
+    raster = svc.inspect("r.pmtiles")
+    assert (raster.tile_type, raster.tile_compression, raster.geometry_type, raster.vector_layers) == ("png", "none", None, None)

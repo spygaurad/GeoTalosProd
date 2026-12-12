@@ -29,6 +29,19 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_]{1,62}$")
 RESERVED_NAMES = frozenset({"ramsar", "uploads", "register", "admin"})
 
 _COMPRESSION_NAMES = {pm.COMPRESSION_NONE: "none", pm.COMPRESSION_GZIP: "gzip"}
+_TILE_TYPES = {1: "mvt", 2: "png", 3: "jpeg", 4: "webp", 5: "avif"}
+CONTENT_TYPES = {
+    "mvt": "application/x-protobuf",
+    "png": "image/png",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+    "avif": "image/avif",
+}
+_GEOMETRY_NAMES = {
+    "Point": "Point", "MultiPoint": "Point",
+    "LineString": "LineString", "MultiLineString": "LineString",
+    "Polygon": "Polygon", "MultiPolygon": "Polygon",
+}
 
 
 def bucket() -> str:
@@ -133,36 +146,50 @@ class Inspection:
     tile_type: str
     tile_compression: str
     vector_layers: list | None
+    geometry_type: str | None
     name: str | None
     description: str | None
     attribution: str | None
 
 
+def _geometry_type(meta: dict) -> str | None:
+    """Point / LineString / Polygon, or Mixed, from Tippecanoe's tilestats."""
+    found = {
+        _GEOMETRY_NAMES.get(layer.get("geometry"))
+        for layer in (meta.get("tilestats") or {}).get("layers", [])
+    } - {None}
+    if not found:
+        return None
+    return found.pop() if len(found) == 1 else "Mixed"
+
+
 def inspect(key: str) -> Inspection:
-    """Validate that ``key`` is a vector-tile PMTiles v3 file we can serve.
+    """Validate that ``key`` is a PMTiles v3 file (vector or raster tiles) we can serve.
 
     Raises ``pm.PMTilesError`` (not a usable tileset) or ``ClientError`` (no such object).
     """
     pm.forget(f"{bucket()}/{key}")  # a fresh read, never a stale cached header
     arch = archive(key)
     header = arch.header
-    if header.tile_type != pm.TILE_TYPE_MVT:
-        raise pm.PMTilesError("Only vector tile (MVT) PMTiles files are supported")
+    if header.tile_type not in _TILE_TYPES:
+        raise pm.PMTilesError("Unknown tile type: only vector (MVT) and png/jpeg/webp/avif tiles are supported")
     if header.tile_compression not in _COMPRESSION_NAMES:
         raise pm.PMTilesError("Tile compression must be gzip or none")
     if header.internal_compression not in _COMPRESSION_NAMES:
         raise pm.PMTilesError("Directory compression must be gzip or none")
     # arch.header already decoded the root directory, so a corrupt file fails above.
     meta = arch.metadata()
+    tile_type = _TILE_TYPES[header.tile_type]
     return Inspection(
         size_bytes=object_size(key),
         min_zoom=header.min_zoom,
         max_zoom=header.max_zoom,
         bounds=[header.min_lon, header.min_lat, header.max_lon, header.max_lat],
         center=[header.center_lon, header.center_lat, float(header.center_zoom)],
-        tile_type="mvt",
+        tile_type=tile_type,
         tile_compression=_COMPRESSION_NAMES[header.tile_compression],
-        vector_layers=meta.get("vector_layers"),
+        vector_layers=meta.get("vector_layers") if tile_type == "mvt" else None,
+        geometry_type=_geometry_type(meta) if tile_type == "mvt" else None,
         name=meta.get("name"),
         description=meta.get("description"),
         attribution=meta.get("attribution"),
@@ -178,6 +205,7 @@ def apply_inspection(layer: ReferenceLayer, info: Inspection) -> None:
     layer.tile_type = info.tile_type
     layer.tile_compression = info.tile_compression
     layer.vector_layers = info.vector_layers
+    layer.geometry_type = info.geometry_type
     layer.description = layer.description or info.description
     layer.attribution = layer.attribution or info.attribution
     layer.status = "ready"
@@ -190,8 +218,17 @@ def apply_inspection(layer: ReferenceLayer, info: Inspection) -> None:
 
 @dataclass(frozen=True)
 class ServedLayer:
-    key: str
+    kind: str  # pmtiles | postgis
+    key: str | None
     tile_compression: str
+    tile_type: str = "mvt"
+    # Changes whenever the layer's data does. Sent to Martin as ?v= because Martin caches
+    # tiles by full URL; without it a reloaded layer would keep serving the old tiles.
+    version: int = 0
+
+    @property
+    def content_type(self) -> str:
+        return CONTENT_TYPES.get(self.tile_type, "application/octet-stream")
 
 
 _TTL = 30.0  # seconds; a change in another worker shows up within this
@@ -216,6 +253,16 @@ async def served_layer(name: str) -> ServedLayer | None:
                 )
             )
         ).scalar_one_or_none()
-    value = ServedLayer(layer.s3_key, layer.tile_compression or "gzip") if layer else None
+    value = (
+        ServedLayer(
+            layer.kind,
+            layer.s3_key,
+            layer.tile_compression or "none",
+            layer.tile_type or "mvt",
+            int(layer.updated_at.timestamp()),
+        )
+        if layer
+        else None
+    )
     _cache[name] = (time.monotonic() + _TTL, value)
     return value

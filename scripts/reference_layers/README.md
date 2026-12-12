@@ -3,7 +3,14 @@
 Global, read-only layers shown in the map's "Reference layers" panel. They are the same for
 every organization. Tiles come from one route,
 `GET /api/v1/reference-layers/{name}/tiles/{z}/{x}/{y}.pbf` (`app/api/v1/endpoints/reference_layers.py`),
-and `GET /api/v1/reference-layers` lists what is available.
+and `GET /api/v1/reference-layers` lists what is available: id, name, title, description, attribution, licence,
+source URL, kind, format, geometry type, zoom range, bounds, vector layers with their fields, and the tile URL.
+
+Every layer, of either kind, is a row in `reference.layers`. That row is what the list returns, what the
+map panels read (geometry type, attribute fields, licence, source, attribution) and what a map saves a
+reference to (`map_layers.reference_layer_id`, source type `reference_layer`), so a reference layer on a
+map is a normal layer: a card in the left panel, style and attribute panels on the right, saved and
+restored with the map. Ramsar is a row with kind `postgis`; uploaded files are kind `pmtiles`.
 
 Two ways to serve a layer:
 
@@ -34,7 +41,9 @@ or over HTTP as a platform admin (`Authorization: Bearer <token>`):
 | `GET /reference-layers/admin` | Every layer, including hidden and failed ones |
 | `PATCH /reference-layers/{name}` `{title?,description?,attribution?,license?,source_url?,is_active?}` | Edit labels, or hide/show a layer. Files are never deleted |
 
-Title, description and attribution default to the file's own metadata. Layer names are
+Vector files (MVT) and raster files (png, jpeg, webp, avif) are both accepted. For vector files the
+geometry type and the attribute fields (name and type) are read from the file's metadata; Tippecanoe
+writes them. Title, description and attribution default to the file's own metadata. Layer names are
 `[a-z0-9_]`, 2-63 characters, unique.
 
 Who may call the HTTP endpoints: admins of the organization whose id is in
@@ -84,7 +93,8 @@ scripts/reference_layers/load_ramsar.sh /path/to/ramsar_sites_global.zip
 Reads `features_publishedPolygon.shp` (ISO-8859-1), repairs the 103 invalid rings, keeps
 `ramsarid, officialna, iso3, country_en, area_off`, and fills `geom` plus a simplified `geom_s`
 (about 1 km) that is used at zoom 6 and below. Safe to rerun. Expect 7,458 rows and 1,652 sites.
-Martin serves it live through `reference.ramsar_mvt()`.
+Martin serves it live through `reference.ramsar_mvt()`. Martin caches tiles by URL, so the API adds `?v=` (the
+layer's `updated_at`) to every Martin request; loading Ramsar bumps it, and `load_ramsar.sh` does the same.
 
 ## Build the large layers (PMTiles)
 

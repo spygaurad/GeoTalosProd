@@ -57,6 +57,28 @@ class ReferenceLayerUpdate(BaseModel):
     is_active: bool | None = None
 
 
+class ReferenceLayerRead(BaseModel):
+    """A published layer as the map needs it: how to draw it and what its attributes are."""
+
+    id: UUID
+    name: str
+    title: str
+    description: str | None
+    attribution: str | None
+    license: str | None
+    source_url: str | None
+    kind: str = Field(description="pmtiles (file in object storage) or postgis (live from the database)")
+    format: str = Field(description="Tile format: mvt for vector tiles, png/jpeg/webp/avif for raster")
+    geometry_type: str | None = Field(description="Point, LineString, Polygon or Mixed (vector only)")
+    minzoom: int
+    maxzoom: int
+    bounds: list[float] | None
+    vector_layers: list[dict] | None = Field(
+        description="Layer ids inside the tiles and each one's attribute fields {name: type}"
+    )
+    tile_url: str = Field(description="API-relative template with {z}/{x}/{y}")
+
+
 class ReferenceLayerAdminRead(BaseModel):
     id: UUID
     name: str
@@ -65,7 +87,10 @@ class ReferenceLayerAdminRead(BaseModel):
     attribution: str | None
     license: str | None
     source_url: str | None
-    s3_key: str
+    kind: str
+    format: str | None = Field(default=None, validation_alias="tile_type")
+    geometry_type: str | None = None
+    s3_key: str | None
     size_bytes: int | None
     status: str
     is_active: bool
@@ -76,4 +101,4 @@ class ReferenceLayerAdminRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    model_config = {"from_attributes": True}
+    model_config = {"from_attributes": True, "populate_by_name": True}

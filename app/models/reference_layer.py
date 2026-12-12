@@ -21,7 +21,9 @@ class ReferenceLayer(Base):
     attribution: Mapped[str | None] = mapped_column(Text, nullable=True)
     license: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
-    s3_key: Mapped[str] = mapped_column(Text, nullable=False)
+    # pmtiles: object in the reference-tiles bucket. postgis: served live by Martin, no file.
+    kind: Mapped[str] = mapped_column(String, nullable=False, server_default="pmtiles")
+    s3_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     status: Mapped[str] = mapped_column(String, nullable=False, server_default="uploading")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
@@ -31,7 +33,10 @@ class ReferenceLayer(Base):
     max_zoom: Mapped[int | None] = mapped_column(Integer, nullable=True)
     bounds: Mapped[list[float] | None] = mapped_column(ARRAY(DOUBLE_PRECISION), nullable=True)
     center: Mapped[list[float] | None] = mapped_column(ARRAY(DOUBLE_PRECISION), nullable=True)
+    # mvt | png | jpeg | webp | avif
     tile_type: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Point | LineString | Polygon | Mixed, from the tileset metadata (vector only)
+    geometry_type: Mapped[str | None] = mapped_column(String, nullable=True)
     tile_compression: Mapped[str | None] = mapped_column(String, nullable=True)
     vector_layers: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     uploaded_by_user_id: Mapped[uuid.UUID | None] = mapped_column(

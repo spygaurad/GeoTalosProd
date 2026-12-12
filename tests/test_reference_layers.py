@@ -1,49 +1,57 @@
-"""Public reference-layer tile route: allowlist, bounds, auth and headers.
+"""Public reference-layer routes: registry listing, Martin allowlist, bounds, auth and headers.
 
-Martin is mocked; only allowlisted source ids may reach it.
+Martin and the registry are mocked; only registered, allowlisted layers may reach Martin.
 """
 
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
 
 import httpx
 import pytest
 
 from app.api.deps import get_session
 from app.middleware import clerk_auth
+from app.models.reference_layer import ReferenceLayer
 from app.services import reference_layer_service as svc
 
+_RAMSAR = svc.ServedLayer("postgis", None, "none", "mvt")
 
-def _no_uploaded_layers(client):
-    async def empty_session():
-        session = MagicMock()
-        session.execute = AsyncMock(return_value=MagicMock(scalars=MagicMock(return_value=iter(()))))
-        yield session
 
-    client.app.dependency_overrides[get_session] = empty_session
+def _rows(client, rows):
+    """The list query returns ``rows``."""
+
+    async def session():
+        s = MagicMock()
+        s.execute = AsyncMock(return_value=MagicMock(scalars=MagicMock(return_value=iter(rows))))
+        yield s
+
+    client.app.dependency_overrides[get_session] = session
+
+
+def _layer(**kw) -> ReferenceLayer:
+    base = dict(
+        id=uuid4(), name="ramsar", title="Ramsar Sites", description="Wetlands", attribution="RSIS (CC BY 4.0)",
+        license="CC BY 4.0", source_url="https://rsis.ramsar.org", kind="postgis", s3_key=None,
+        status="ready", is_active=True, min_zoom=0, max_zoom=14, bounds=None, tile_type="mvt",
+        geometry_type="Polygon", vector_layers=[{"id": "ramsar", "fields": {"iso3": "String"}}],
+        updated_at=datetime(2026, 11, 2, tzinfo=timezone.utc),
+    )
+    base.update(kw)
+    return ReferenceLayer(**base)
 
 
 @pytest.fixture()
 def martin(client, monkeypatch):
-    # No uploaded layers: the registry lookup finds nothing and the list query returns no rows.
-    monkeypatch.setattr(svc, "served_layer", AsyncMock(return_value=None))
+    """Ramsar is the one registered Martin layer; Martin returns tile bytes for any tile URL."""
 
-    _no_uploaded_layers(client)
+    async def served(name):
+        return _RAMSAR if name == "ramsar" else None
 
-    """Mock Martin: a tilejson for ``/ramsar``, 404 for the other layers' tilejson (not built
-    yet, which the list must skip), and tile bytes for any tile URL."""
-
-    async def martin_get(url):
-        if url == "/ramsar":
-            return httpx.Response(
-                200,
-                json={"name": "Ramsar Sites", "attribution": "RSIS (CC BY 4.0)", "minzoom": 0, "maxzoom": 12},
-                request=httpx.Request("GET", "http://martin" + url),
-            )
-        if url.count("/") == 1:  # tilejson of an allowlisted layer Martin does not serve yet
-            return httpx.Response(404, request=httpx.Request("GET", "http://martin" + url))
-        return httpx.Response(200, content=b"mvt-bytes", headers={"content-type": "application/x-protobuf"})
-
-    mock = AsyncMock(side_effect=martin_get)
+    monkeypatch.setattr(svc, "served_layer", AsyncMock(side_effect=served))
+    mock = AsyncMock(
+        return_value=httpx.Response(200, content=b"mvt-bytes", headers={"content-type": "application/x-protobuf"})
+    )
     monkeypatch.setattr(client.app.state.martin_client, "get", mock)
     return mock
 
@@ -55,12 +63,24 @@ def test_allowed_layer_tile(client, martin):
     assert response.content == b"mvt-bytes"
     assert response.headers["content-type"] == "application/x-protobuf"
     assert response.headers["cache-control"] == "public, max-age=86400"
-    martin.assert_awaited_once_with("/ramsar/8/139/64")
+    martin.assert_awaited_once_with("/ramsar/8/139/64?v=0")
 
 
 @pytest.mark.parametrize("name", ["unknown", "annotation_set_mvt", "datasets", "feature_layers"])
-def test_non_allowlisted_names_never_reach_martin(client, martin, name):
+def test_non_registered_names_never_reach_martin(client, martin, name):
     response = client.get(f"/api/v1/reference-layers/{name}/tiles/8/139/64.pbf")
+
+    assert response.status_code == 404
+    martin.assert_not_called()
+
+
+def test_postgis_layer_outside_the_martin_allowlist_never_reaches_martin(client, monkeypatch):
+    # A registry row can name any source; only REFERENCE_LAYERS may be forwarded to Martin.
+    monkeypatch.setattr(svc, "served_layer", AsyncMock(return_value=svc.ServedLayer("postgis", None, "none")))
+    martin = AsyncMock()
+    monkeypatch.setattr(client.app.state.martin_client, "get", martin)
+
+    response = client.get("/api/v1/reference-layers/annotation_set_mvt/tiles/8/139/64.pbf")
 
     assert response.status_code == 404
     martin.assert_not_called()
@@ -74,8 +94,8 @@ def test_out_of_bounds_tiles_never_reach_martin(client, martin, z, x, y):
     martin.assert_not_called()
 
 
-def test_empty_tile_is_204(client, monkeypatch):
-    monkeypatch.setattr(client.app.state.martin_client, "get", AsyncMock(return_value=httpx.Response(204)))
+def test_empty_tile_is_204(client, martin):
+    martin.return_value = httpx.Response(204)
 
     response = client.get("/api/v1/reference-layers/ramsar/tiles/8/0/0.pbf")
 
@@ -92,35 +112,45 @@ def test_tile_without_token_is_rejected(client, martin, monkeypatch):
     martin.assert_not_called()
 
 
-def test_list_reference_layers(client, martin):
+def test_list_describes_each_layer_for_the_map(client):
+    raster = _layer(
+        name="landcover", title="Land cover", kind="pmtiles", s3_key="x/landcover.pmtiles", tile_type="png",
+        geometry_type=None, vector_layers=None, min_zoom=2, max_zoom=9, bounds=[-80.0, -20.0, -60.0, 5.0],
+    )
+    _rows(client, [_layer(), raster])
+
     response = client.get("/api/v1/reference-layers")
 
     assert response.status_code == 200, response.text
-    assert response.json() == {
-        "items": [
-            {
-                "name": "ramsar",
-                "title": "Ramsar Sites",
-                "description": None,
-                "attribution": "RSIS (CC BY 4.0)",
-                "minzoom": 0,
-                "maxzoom": 12,
-                "bounds": None,
-                "tile_url": "/api/v1/reference-layers/ramsar/tiles/{z}/{x}/{y}.pbf",
-            }
-        ]
-    }
+    ramsar, cover = response.json()["items"]
+    assert ramsar["name"] == "ramsar" and ramsar["kind"] == "postgis" and ramsar["format"] == "mvt"
+    assert ramsar["geometry_type"] == "Polygon"
+    assert ramsar["license"] == "CC BY 4.0" and ramsar["source_url"] == "https://rsis.ramsar.org"
+    assert ramsar["vector_layers"] == [{"id": "ramsar", "fields": {"iso3": "String"}}]
+    assert ramsar["tile_url"] == "/api/v1/reference-layers/ramsar/tiles/{z}/{x}/{y}.pbf"  # no ?v for live layers
+    assert cover["format"] == "png" and cover["kind"] == "pmtiles" and cover["vector_layers"] is None
+    assert (cover["minzoom"], cover["maxzoom"], cover["bounds"]) == (2, 9, [-80.0, -20.0, -60.0, 5.0])
+    assert cover["tile_url"].startswith("/api/v1/reference-layers/landcover/tiles/{z}/{x}/{y}.pbf?v=")
+    assert cover["id"]
 
 
-def test_list_skips_unavailable_layer(client, monkeypatch):
-    _no_uploaded_layers(client)
-
-    async def missing(url):
-        return httpx.Response(404, request=httpx.Request("GET", "http://martin" + url))
-
-    monkeypatch.setattr(client.app.state.martin_client, "get", AsyncMock(side_effect=missing))
+def test_list_is_empty_without_layers(client):
+    _rows(client, [])
 
     response = client.get("/api/v1/reference-layers")
 
     assert response.status_code == 200
     assert response.json() == {"items": []}
+
+
+def test_martin_url_carries_the_layer_version(client, monkeypatch):
+    # Martin caches by URL; the version makes a reloaded layer's tiles a new cache entry.
+    monkeypatch.setattr(
+        svc, "served_layer", AsyncMock(return_value=svc.ServedLayer("postgis", None, "none", "mvt", 1793595823))
+    )
+    martin = AsyncMock(return_value=httpx.Response(200, content=b"x"))
+    monkeypatch.setattr(client.app.state.martin_client, "get", martin)
+
+    client.get("/api/v1/reference-layers/ramsar/tiles/3/2/4.pbf")
+
+    martin.assert_awaited_once_with("/ramsar/3/2/4?v=1793595823")

@@ -73,8 +73,8 @@ class MapLayerService:
 
     async def _find_existing_layer(self, map_id: UUID, payload: MapLayerCreate) -> MapLayer | None:
         """Look up an existing row for this map + logical source, matching
-        the three source types the DB now enforces uniqueness for (see
-        migration 062). dataset/stac_item/annotation_set each have a clean
+        the source types the DB enforces uniqueness for (see migration
+        062 and 076). dataset/stac_item/annotation_set/reference_layer each have a clean
         single-column identity; tile_service is left unchecked (looser,
         nullable-url-or-source-id identity, no observed duplication).
         """
@@ -84,6 +84,8 @@ class MapLayerService:
             where = (MapLayer.source_type == "stac_item", MapLayer.stac_item_id == payload.stac_item_id)
         elif payload.source_type == "annotation_set" and payload.annotation_set_id is not None:
             where = (MapLayer.source_type == "annotation_set", MapLayer.annotation_set_id == payload.annotation_set_id)
+        elif payload.source_type == "reference_layer" and payload.reference_layer_id is not None:
+            where = (MapLayer.source_type == "reference_layer", MapLayer.reference_layer_id == payload.reference_layer_id)
         else:
             return None
         result = await self.db.execute(select(MapLayer).where(MapLayer.map_id == map_id, *where))

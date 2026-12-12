@@ -39,4 +39,6 @@ psql -c "DROP TABLE reference.ramsar_stage"
 # Simplified copy (about 1 km) used at zoom 6 and below.
 psql -c "UPDATE reference.ramsar SET geom_s = ST_Multi(ST_SimplifyPreserveTopology(geom, 0.01)) WHERE geom_s IS NULL"
 psql -c "ANALYZE reference.ramsar"
+# New data version: the API sends it to Martin as ?v=, and Martin caches tiles by URL.
+psql -c "UPDATE reference.layers SET updated_at = now() WHERE name = 'ramsar'"
 psql -tAc "SELECT count(*) || ' rows, ' || count(DISTINCT ramsarid) || ' sites' FROM reference.ramsar"

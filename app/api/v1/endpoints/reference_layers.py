@@ -4,6 +4,9 @@
 Two kinds of source, the same for every organization (no org check on reads, tiles are
 publicly cacheable; callers still need a signed-in session):
 
+Every layer, of either kind, is a row in reference.layers: that is what the list returns
+and what a map saves a reference to (map_layers.reference_layer_id).
+
 * Small layers live in PostGIS (the `reference` schema) and are served live by Martin.
   Only the names in REFERENCE_LAYERS are ever forwarded to Martin, so this route can
   never reach the private annotation sources on the same Martin. Ramsar is the one
@@ -24,7 +27,6 @@ import os
 import tempfile
 from uuid import UUID, uuid4
 
-import httpx
 from botocore.exceptions import ClientError
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
 from fastapi.responses import Response
@@ -39,6 +41,7 @@ from app.models.reference_layer import ReferenceLayer
 from app.models.user import User
 from app.schemas.reference_layer import (
     ReferenceLayerAdminRead,
+    ReferenceLayerRead,
     ReferenceLayerRegister,
     ReferenceLayerUpdate,
     ReferenceUploadInitiate,
@@ -52,7 +55,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/reference-layers", tags=["reference-layers"])
 
-# Martin source ids served live from PostGIS. Add one entry per small layer.
+# Martin source ids served live from PostGIS (registry rows with kind 'postgis').
+# Add one entry per small layer.
 REFERENCE_LAYERS: tuple[str, ...] = (
     "ramsar",  # PostGIS, reference.ramsar
 )
@@ -88,35 +92,33 @@ def _check_bounds(z: int, x: int, y: int) -> None:
 
 # ── Reading ───────────────────────────────────────────────────────────────────
 
-@router.get("")
-async def list_reference_layers(
-    request: Request, db: AsyncSession = Depends(get_session)
-) -> dict:
-    """Name, title, zoom range, bounds and attribution of each reference layer."""
-    client: httpx.AsyncClient = request.app.state.martin_client
-    items = []
-    for name in REFERENCE_LAYERS:
-        try:
-            resp = await client.get(f"/{name}")
-            resp.raise_for_status()
-        except httpx.HTTPError as exc:
-            # One missing source should not hide the others.
-            logger.warning("Reference layer %s unavailable: %s", name, exc)
-            continue
-        tilejson = resp.json()
-        items.append(
-            {
-                "name": name,
-                "title": tilejson.get("name") or name,
-                "description": tilejson.get("description"),
-                "attribution": tilejson.get("attribution"),
-                "minzoom": tilejson.get("minzoom", 0),
-                "maxzoom": tilejson.get("maxzoom", 14),
-                "bounds": tilejson.get("bounds"),
-                "tile_url": f"/api/v1/reference-layers/{name}/tiles/{{z}}/{{x}}/{{y}}.pbf",
-            }
-        )
+def _public(layer: ReferenceLayer) -> ReferenceLayerRead:
+    tile_url = f"/api/v1/reference-layers/{layer.name}/tiles/{{z}}/{{x}}/{{y}}.pbf"
+    if layer.kind == "pmtiles":
+        # `v` changes when the layer is edited, so browsers refetch after a replacement.
+        tile_url += f"?v={int(layer.updated_at.timestamp())}"
+    return ReferenceLayerRead(
+        id=layer.id,
+        name=layer.name,
+        title=layer.title,
+        description=layer.description,
+        attribution=layer.attribution,
+        license=layer.license,
+        source_url=layer.source_url,
+        kind=layer.kind,
+        format=layer.tile_type or "mvt",
+        geometry_type=layer.geometry_type,
+        minzoom=layer.min_zoom or 0,
+        maxzoom=layer.max_zoom if layer.max_zoom is not None else 14,
+        bounds=layer.bounds,
+        vector_layers=layer.vector_layers,
+        tile_url=tile_url,
+    )
 
+
+@router.get("")
+async def list_reference_layers(db: AsyncSession = Depends(get_session)) -> dict:
+    """Every published layer with what the map needs to draw it and show its attributes."""
     layers = (
         await db.execute(
             select(ReferenceLayer)
@@ -124,24 +126,7 @@ async def list_reference_layers(
             .order_by(ReferenceLayer.title)
         )
     ).scalars()
-    for layer in layers:
-        items.append(
-            {
-                "name": layer.name,
-                "title": layer.title,
-                "description": layer.description,
-                "attribution": layer.attribution,
-                "minzoom": layer.min_zoom or 0,
-                "maxzoom": layer.max_zoom if layer.max_zoom is not None else 14,
-                "bounds": layer.bounds,
-                # `v` changes when the layer is edited, so browsers refetch after a replacement.
-                "tile_url": (
-                    f"/api/v1/reference-layers/{layer.name}/tiles/{{z}}/{{x}}/{{y}}.pbf"
-                    f"?v={int(layer.updated_at.timestamp())}"
-                ),
-            }
-        )
-    return {"items": items}
+    return {"items": [_public(layer) for layer in layers]}
 
 
 @router.get("/{name}/tiles/{z}/{x}/{y}.pbf", response_class=Response)
@@ -152,20 +137,24 @@ async def get_reference_layer_tile(
     x: int = Path(..., ge=0),
     y: int = Path(..., ge=0),
 ) -> Response:
-    if name in REFERENCE_LAYERS:
-        _check_bounds(z, x, y)
-        response = await forward_tile(
-            request.app.state.martin_client,
-            f"/{name}/{z}/{x}/{y}",
-            default_content_type="application/x-protobuf",
-        )
-        response.headers["Cache-Control"] = _CACHE_CONTROL
-        return response
-
     served = await svc.served_layer(name)
     if served is None:
         raise HTTPException(status_code=404, detail="Reference layer not found")
     _check_bounds(z, x, y)
+
+    if served.kind == "postgis":
+        # Only names in REFERENCE_LAYERS ever reach Martin, whatever the registry says,
+        # so the private annotation sources on the same Martin stay unreachable.
+        if name not in REFERENCE_LAYERS:
+            raise HTTPException(status_code=404, detail="Reference layer not found")
+        response = await forward_tile(
+            request.app.state.martin_client,
+            f"/{name}/{z}/{x}/{y}?v={served.version}",
+            default_content_type=served.content_type,
+        )
+        response.headers["Cache-Control"] = _CACHE_CONTROL
+        return response
+
     try:
         data = await asyncio.to_thread(svc.get_tile, served.key, z, x, y)
     except (ClientError, pm.PMTilesError, OSError) as exc:
@@ -176,7 +165,7 @@ async def get_reference_layer_tile(
     headers = {"Cache-Control": _CACHE_CONTROL}
     if served.tile_compression == "gzip":
         headers["Content-Encoding"] = "gzip"
-    return Response(content=data, media_type="application/x-protobuf", headers=headers)
+    return Response(content=data, media_type=served.content_type, headers=headers)
 
 
 # ── Management (platform admins) ──────────────────────────────────────────────
@@ -467,5 +456,8 @@ async def load_ramsar(
             "ST_Multi(ST_SimplifyPreserveTopology(geom, 0.01)) WHERE geom_s IS NULL"
         )
     )
+    # New data version: Martin's tile cache is keyed by URL, which includes this timestamp.
+    await db.execute(text("UPDATE reference.layers SET updated_at = now() WHERE name = 'ramsar'"))
     await db.commit()
+    svc.invalidate_cache()
     return {"loaded": len(rows), "skipped": len(features) - len(rows)}

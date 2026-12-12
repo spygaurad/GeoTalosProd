@@ -63,7 +63,7 @@ def test_miss_then_hit_calls_martin_once(tile):
     assert second.headers["cache-control"] == "private, no-store"
     state.martin.assert_awaited_once_with(f"/annotation_set_mvt/14/12306/7077?set_id={state.set_id}&v=1")
     assert list(state.cache.data) == [
-        f"tile:00000000-0000-0000-0000-000000000001:{state.set_id}:1:14:12306:7077"
+        f"tilez:00000000-0000-0000-0000-000000000001:{state.set_id}:1:14:12306:7077"
     ]
 
 
@@ -89,7 +89,7 @@ def test_other_organization_uses_its_own_key(tile, client, monkeypatch):
     monkeypatch.setitem(client.app.dependency_overrides, get_current_org_id, other)
     request_tile()
     assert state.martin.await_count == 2
-    assert any(k.startswith(f"tile:{other_org}:") for k in state.cache.data)
+    assert any(k.startswith(f"tilez:{other_org}:") for k in state.cache.data)
 
 
 def test_empty_tile_is_cached_as_204(tile):

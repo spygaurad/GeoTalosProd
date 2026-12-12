@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
 
 from fastapi.responses import Response
-from app.services.tile_proxy import cached_forward_tile, gzip_if_accepted
+from app.services.tile_proxy import cached_forward_tile
 
 from pydantic import BaseModel, Field
 from sqlalchemy import delete as sa_delete, func, select, text
@@ -319,7 +319,7 @@ async def get_annotation_set_tile(
         f"/annotation_set_mvt/{z}/{x}/{y}"
         f"?set_id={annotation_set.id}&v={version}"
     )
-    cache_key = f"tile:{org_id}:{annotation_set.id}:{version}:{z}:{x}:{y}"
+    cache_key = f"tilez:{org_id}:{annotation_set.id}:{version}:{z}:{x}:{y}"
 
     response = await cached_forward_tile(
         request.app.state.tile_cache,
@@ -327,9 +327,16 @@ async def get_annotation_set_tile(
         request.app.state.martin_client,
         url,
         content_type="application/x-protobuf",
+        accept_gzip="gzip" in request.headers.get("accept-encoding", "").lower(),
     )
-    response.headers["Cache-Control"] = "private, no-store"
-    return gzip_if_accepted(request, response)
+    # The UI puts the set's tile_version in the URL (?v=) and every edit bumps it, so a
+    # tile fetched under the current version never changes. A stale or missing ?v= must
+    # not be cached: it would be stored under the wrong version.
+    if request.query_params.get("v") == str(version):
+        response.headers["Cache-Control"] = "private, max-age=86400, immutable"
+    else:
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @router.post("", response_model=AnnotationSetRead, status_code=status.HTTP_201_CREATED)

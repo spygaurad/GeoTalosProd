@@ -90,8 +90,13 @@ def _get_proxy_client() -> httpx.AsyncClient:
     return _titiler_proxy_client
 
 
-async def _proxy_tile(titiler_path: str, query_string: str) -> Response:
+async def _proxy_tile(
+    titiler_path: str, query_string: str, *, cache_seconds: int | None = None,
+) -> Response:
     """Forward a tile request to titiler and stream the response back.
+
+    ``cache_seconds`` adds a private browser cache lifetime when titiler sent none
+    (titiler sets no Cache-Control on tiles, so every pan/zoom re-fetched them).
     
     Automatically adds `assets=data` if no assets/expression is specified,
     as titiler-pgstac requires this parameter for STAC item tiles.
@@ -107,11 +112,14 @@ async def _proxy_tile(titiler_path: str, query_string: str) -> Response:
         # No query string - add default assets
         url = f"{titiler_path}?assets=data"
 
-    return await forward_tile(
+    response = await forward_tile(
         _get_proxy_client(),
         url,
         default_content_type="image/png",
     )
+    if cache_seconds and response.status_code == 200 and "cache-control" not in response.headers:
+        response.headers["Cache-Control"] = f"private, max-age={cache_seconds}"
+    return response
 
 # ---------------------------------------------------------------------------
 # Tier 1: Collection tiles (whole dataset)
@@ -168,7 +176,9 @@ async def proxy_item_tile(
         raise HTTPException(status_code=404, detail="Tile not found")
 
     titiler_path = f"/collections/{collection_id}/items/{item_id}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.{fmt}"
-    return await _proxy_tile(titiler_path, str(request.query_params))
+    # Items are immutable uploads and every render option is part of the URL, so the
+    # browser may reuse a tile for an hour (private: the endpoint needs auth).
+    return await _proxy_tile(titiler_path, str(request.query_params), cache_seconds=3600)
 
 
 # ---------------------------------------------------------------------------

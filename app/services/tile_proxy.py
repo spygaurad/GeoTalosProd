@@ -64,6 +64,21 @@ async def forward_tile(
     )
 
 
+def _gzip_response(body: bytes, content_type: str, accept_gzip: bool) -> Response:
+    """Serve gzip ``body`` as is to clients that accept gzip, else decompressed."""
+    if accept_gzip:
+        return Response(
+            content=body,
+            media_type=content_type,
+            headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"},
+        )
+    return Response(
+        content=gzip.decompress(body),
+        media_type=content_type,
+        headers={"Vary": "Accept-Encoding"},
+    )
+
+
 async def cached_forward_tile(
     cache: Redis | None,
     key: str,
@@ -71,12 +86,15 @@ async def cached_forward_tile(
     url: str,
     *,
     content_type: str,
+    accept_gzip: bool = True,
 ) -> Response:
     """forward_tile() behind a Redis cache keyed by the caller.
 
     The caller must check access first and put everything that changes the
     bytes (org, set, version, z/x/y) in ``key``. Only 200 and 204 responses are
-    stored; an empty value means 204. Redis errors fall back to the upstream.
+    stored; an empty value means 204. Tiles are stored gzipped and sent as is to
+    clients that accept gzip, so a cache hit costs no CPU. Redis errors fall
+    back to the upstream.
     """
     if cache is not None:
         try:
@@ -87,16 +105,22 @@ async def cached_forward_tile(
             if cached is not None:
                 if not cached:
                     return Response(status_code=204)
-                return Response(content=cached, media_type=content_type)
+                return _gzip_response(cached, content_type, accept_gzip)
 
     response = await forward_tile(client, url, default_content_type=content_type)
+    if response.status_code == 200:
+        stored = gzip.compress(response.body, compresslevel=6)
+        result = _gzip_response(stored, response.media_type or content_type, accept_gzip)
+    else:
+        stored = b""
+        result = response
 
     if cache is not None:
         try:
-            await cache.set(key, response.body if response.status_code == 200 else b"")
+            await cache.set(key, stored)
         except (RedisError, OSError) as exc:
             logger.warning("Tile cache write failed: %s", exc)
-    return response
+    return result
 
 
 def gzip_if_accepted(request: Request, response: Response) -> Response:
@@ -108,6 +132,7 @@ def gzip_if_accepted(request: Request, response: Response) -> Response:
     """
     if (
         response.status_code != 200
+        or "content-encoding" in response.headers
         or len(response.body) < 1024
         or "gzip" not in request.headers.get("accept-encoding", "")
     ):

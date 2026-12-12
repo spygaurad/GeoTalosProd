@@ -189,3 +189,62 @@ def test_tile_success_response(client, monkeypatch, upstream_status):
     upstream_get.assert_awaited_once_with(
         f"/annotation_set_mvt/14/12306/7077?set_id={set_id}&v=1"
     )
+
+
+def _serve_tile(client, monkeypatch, set_id, version=3):
+    monkeypatch.setattr(
+        annotation_sets.AnnotationSetService,
+        "get_set",
+        AsyncMock(return_value=SimpleNamespace(id=set_id, tile_version=version)),
+    )
+    monkeypatch.setattr(
+        client.app.state.martin_client,
+        "get",
+        AsyncMock(return_value=httpx.Response(200, content=b"tile-bytes" * 50)),
+    )
+
+
+def test_tile_with_current_version_is_browser_cacheable(client, monkeypatch):
+    set_id = uuid4()
+    _serve_tile(client, monkeypatch, set_id)
+
+    response = client.get(f"/api/v1/annotation-sets/{set_id}/tiles/14/1/2.pbf?v=3")
+
+    assert response.headers["cache-control"] == "private, max-age=86400, immutable"
+
+
+@pytest.mark.parametrize("query", ["", "?v=2", "?v=abc"])
+def test_tile_with_missing_or_stale_version_is_not_cached(client, monkeypatch, query):
+    set_id = uuid4()
+    _serve_tile(client, monkeypatch, set_id)
+
+    response = client.get(f"/api/v1/annotation-sets/{set_id}/tiles/14/1/2.pbf{query}")
+
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_tile_is_gzipped_when_the_client_accepts_it(client, monkeypatch):
+    set_id = uuid4()
+    _serve_tile(client, monkeypatch, set_id)
+
+    response = client.get(
+        f"/api/v1/annotation-sets/{set_id}/tiles/14/1/2.pbf",
+        headers={"Accept-Encoding": "gzip"},
+    )
+
+    assert response.headers["content-encoding"] == "gzip"
+    assert response.headers["vary"] == "Accept-Encoding"
+    assert response.content == b"tile-bytes" * 50  # the client library decodes it
+
+
+def test_tile_is_plain_when_the_client_does_not_accept_gzip(client, monkeypatch):
+    set_id = uuid4()
+    _serve_tile(client, monkeypatch, set_id)
+
+    response = client.get(
+        f"/api/v1/annotation-sets/{set_id}/tiles/14/1/2.pbf",
+        headers={"Accept-Encoding": "identity"},
+    )
+
+    assert "content-encoding" not in response.headers
+    assert response.content == b"tile-bytes" * 50

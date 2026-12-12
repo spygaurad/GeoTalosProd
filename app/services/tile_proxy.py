@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import logging
 
 import httpx
@@ -121,6 +122,56 @@ async def cached_forward_tile(
         except (RedisError, OSError) as exc:
             logger.warning("Tile cache write failed: %s", exc)
     return result
+
+
+def raster_cache_key(url: str) -> str:
+    """Cache key for a titiler URL (path plus every render option in the query)."""
+    return "rtile:" + hashlib.sha256(url.encode()).hexdigest()[:40]
+
+
+async def cached_raster_tile(
+    cache: Redis | None,
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    ttl: int,
+    default_content_type: str,
+) -> Response:
+    """forward_tile() for titiler raster tiles behind a Redis cache.
+
+    The caller must check access first. Raster tiles are already compressed
+    images, so they are stored as sent, after their media type and a newline;
+    an empty value means 204. Every hit or miss is marked in ``X-Tile-Cache``.
+    Redis errors fall back to the upstream.
+    """
+    key = raster_cache_key(url)
+    if cache is not None:
+        try:
+            cached = await cache.get(key)
+        except (RedisError, OSError) as exc:
+            logger.warning("Raster tile cache read failed: %s", exc)
+        else:
+            if cached is not None:
+                if not cached:
+                    return Response(status_code=204, headers={"X-Tile-Cache": "hit"})
+                media_type, _, body = cached.partition(b"\n")
+                return Response(
+                    content=body, media_type=media_type.decode(), headers={"X-Tile-Cache": "hit"}
+                )
+
+    response = await forward_tile(client, url, default_content_type=default_content_type)
+    response.headers["X-Tile-Cache"] = "miss"
+    if cache is not None:
+        stored = (
+            (response.media_type or default_content_type).encode() + b"\n" + response.body
+            if response.status_code == 200
+            else b""
+        )
+        try:
+            await cache.set(key, stored, ex=ttl)
+        except (RedisError, OSError) as exc:
+            logger.warning("Raster tile cache write failed: %s", exc)
+    return response
 
 
 def gzip_if_accepted(request: Request, response: Response) -> Response:

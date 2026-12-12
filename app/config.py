@@ -48,8 +48,14 @@ class Settings(BaseSettings):
     REFERENCE_LAYERS_ADMIN_ORG_ID: str = ""
     REFERENCE_LAYER_MAX_BYTES: int = 5 * 1024**3
 
-    # Annotation vector-tile cache (separate Redis instance). Empty disables caching.
+    # Tile cache (separate Redis instance) for annotation vector tiles and titiler
+    # raster tiles. Empty disables caching.
     TILE_CACHE_REDIS_URL: str = ""
+    # Raster tiles of single items and segmentation masks: the item never changes and
+    # every render option is in the URL, so they may stay until LRU eviction pushes them out.
+    RASTER_TILE_CACHE_TTL_SECONDS: int = 7 * 24 * 3600
+    # Collection and mosaic tiles change when items are ingested into the collection.
+    RASTER_MOSAIC_TILE_CACHE_TTL_SECONDS: int = 600
 
     # ── Object storage (MinIO in dev, S3 in prod) ─────────────────────────────
     # Internal endpoint used by the API container and Celery workers

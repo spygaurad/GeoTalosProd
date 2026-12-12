@@ -359,9 +359,11 @@ services:
       com.awakeforest.service: redis
       com.awakeforest.role: broker
 
-  # Annotation vector-tile cache. Separate from `redis` so evicting tile bytes
-  # can never evict Celery queue/result or event data. Keys are versioned
-  # (tile:{org}:{set}:{tile_version}:{z}:{x}:{y}); old versions age out via LRU.
+  # Tile cache: annotation vector tiles and titiler raster tiles. Separate from
+  # `redis` so evicting tile bytes can never evict Celery queue/result or event
+  # data. Keys are versioned
+  # (tilez:{org}:{set}:{tile_version}:{z}:{x}:{y}, rtile:{hash of the titiler URL});
+  # old versions age out via LRU, so the limit sets how many tiles stay warm.
   # No persistence and no host port: only the API reaches it.
   redis-tiles:
     image: redis:7.2-alpine
@@ -371,7 +373,7 @@ services:
       redis-server
       --save ""
       --appendonly no
-      --maxmemory ${TILE_CACHE_MAXMEM:-256mb}
+      --maxmemory ${TILE_CACHE_MAXMEM:-1gb}
       --maxmemory-policy allkeys-lru
       --requirepass ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
     healthcheck:

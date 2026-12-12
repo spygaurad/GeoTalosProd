@@ -57,3 +57,31 @@ async def test_raster_gzip_body_and_length(monkeypatch):
     assert response.headers["content-type"] == "image/webp"
     assert int(response.headers["content-length"]) == len(body)
     assert "content-encoding" not in response.headers
+
+
+async def test_cached_tile_skips_titiler_and_keeps_browser_cache_header(monkeypatch):
+    from tests.test_tile_proxy_cache import FakeRedis
+
+    requests = []
+
+    def upstream(request):
+        requests.append(request)
+        return httpx.Response(200, content=b"raster-bytes", headers={"content-type": "image/png"})
+
+    cache = FakeRedis()
+    async with httpx.AsyncClient(
+        base_url="http://titiler", transport=httpx.MockTransport(upstream)
+    ) as upstream_client:
+        monkeypatch.setattr(tiles, "_get_proxy_client", lambda: upstream_client)
+        responses = [
+            await tiles._proxy_tile(
+                "/collections/c/items/i/tiles/WebMercatorQuad/0/0/0@1x.png", "rescale=0,1000",
+                cache_seconds=3600, cache=cache, cache_ttl=60,
+            )
+            for _ in range(2)
+        ]
+
+    assert len(requests) == 1
+    assert [r.headers["x-tile-cache"] for r in responses] == ["miss", "hit"]
+    assert all(r.body == b"raster-bytes" for r in responses)
+    assert all(r.headers["cache-control"] == "private, max-age=3600" for r in responses)

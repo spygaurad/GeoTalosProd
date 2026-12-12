@@ -37,7 +37,7 @@ from app.models.dataset_item import DatasetItem
 from app.models.user import User
 from app.schemas.tile import MultiDatasetTileRequest, MultiItemTileRequest
 from app.services import titiler_service
-from app.services.tile_proxy import forward_tile
+from app.services.tile_proxy import cached_raster_tile
 
 router = APIRouter(prefix="/tiles", tags=["tiles"])
 
@@ -90,13 +90,25 @@ def _get_proxy_client() -> httpx.AsyncClient:
     return _titiler_proxy_client
 
 
+def _tile_cache(request: Request):
+    return getattr(request.app.state, "tile_cache", None)
+
+
 async def _proxy_tile(
-    titiler_path: str, query_string: str, *, cache_seconds: int | None = None,
+    titiler_path: str,
+    query_string: str,
+    *,
+    cache_seconds: int | None = None,
+    cache: Any = None,
+    cache_ttl: int | None = None,
 ) -> Response:
     """Forward a tile request to titiler and stream the response back.
 
     ``cache_seconds`` adds a private browser cache lifetime when titiler sent none
     (titiler sets no Cache-Control on tiles, so every pan/zoom re-fetched them).
+    ``cache`` (the Redis tile cache) keeps rendered tiles for ``cache_ttl`` seconds
+    so a tile is rendered once for every user, not once per browser; the caller
+    must check access first.
     
     Automatically adds `assets=data` if no assets/expression is specified,
     as titiler-pgstac requires this parameter for STAC item tiles.
@@ -112,9 +124,11 @@ async def _proxy_tile(
         # No query string - add default assets
         url = f"{titiler_path}?assets=data"
 
-    response = await forward_tile(
+    response = await cached_raster_tile(
+        cache if cache_ttl else None,
         _get_proxy_client(),
         url,
+        ttl=cache_ttl or 0,
         default_content_type="image/png",
     )
     if cache_seconds and response.status_code == 200 and "cache-control" not in response.headers:
@@ -139,7 +153,9 @@ async def proxy_collection_tile(
 ) -> Response:
     """Stream a collection-level tile from titiler."""
     titiler_path = f"/collections/{collection_id}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.{fmt}"
-    return await _proxy_tile(titiler_path, str(request.query_params))
+    return await _proxy_tile(
+        titiler_path, str(request.query_params),
+        cache=_tile_cache(request), cache_ttl=settings.RASTER_MOSAIC_TILE_CACHE_TTL_SECONDS)
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +194,10 @@ async def proxy_item_tile(
     titiler_path = f"/collections/{collection_id}/items/{item_id}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.{fmt}"
     # Items are immutable uploads and every render option is part of the URL, so the
     # browser may reuse a tile for an hour (private: the endpoint needs auth).
-    return await _proxy_tile(titiler_path, str(request.query_params), cache_seconds=3600)
+    return await _proxy_tile(
+        titiler_path, str(request.query_params), cache_seconds=3600,
+        cache=_tile_cache(request), cache_ttl=settings.RASTER_TILE_CACHE_TTL_SECONDS,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -244,7 +263,11 @@ async def proxy_raster_mask_tile(
     if req_qs:
         qs = f"{qs}&{req_qs}"
 
-    return await _proxy_tile(titiler_path, qs)
+    # The colormap and band are in the query, so a changed config gets new cache keys.
+    return await _proxy_tile(
+        titiler_path, qs,
+        cache=_tile_cache(request), cache_ttl=settings.RASTER_TILE_CACHE_TTL_SECONDS,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -269,7 +292,9 @@ async def proxy_mosaic_tile(
     All query parameters (assets, colormap, rescale, etc.) are forwarded as-is.
     """
     titiler_path = f"/searches/{searchid}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.{fmt}"
-    return await _proxy_tile(titiler_path, str(request.query_params))
+    return await _proxy_tile(
+        titiler_path, str(request.query_params),
+        cache=_tile_cache(request), cache_ttl=settings.RASTER_MOSAIC_TILE_CACHE_TTL_SECONDS)
 
 
 # ---------------------------------------------------------------------------

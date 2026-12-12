@@ -38,6 +38,7 @@ from urllib.parse import urlencode
 import httpx
 
 from app.config import settings
+from app.core.public_url import public_api_base
 
 logger = logging.getLogger(__name__)
 
@@ -392,7 +393,7 @@ async def get_collection_tilejson(
         params=params,
     )
 
-    base = (public_api_url or settings.PUBLIC_API_URL).rstrip("/")
+    base = (public_api_url or public_api_base()).rstrip("/")
     tilejson["tiles"] = [
         _rewrite_collection_tile_url(url, collection_id, base)
         for url in tilejson.get("tiles", [])
@@ -464,7 +465,7 @@ async def get_item_tilejson(
         params=params,
     )
 
-    base = (public_api_url or settings.PUBLIC_API_URL).rstrip("/")
+    base = (public_api_url or public_api_base()).rstrip("/")
     tilejson["tiles"] = [
         _rewrite_item_tile_url(url, collection_id, item_id, base)
         for url in tilejson.get("tiles", [])
@@ -549,7 +550,7 @@ async def get_mosaic_tilejson(
         params=params,
     )
 
-    base = (public_api_url or settings.PUBLIC_API_URL).rstrip("/")
+    base = (public_api_url or public_api_base()).rstrip("/")
     tilejson["tiles"] = [
         _rewrite_mosaic_tile_url(url, searchid, base)
         for url in tilejson.get("tiles", [])
@@ -576,7 +577,7 @@ async def get_stac_item_tilejson(
 
     tilejson = await _titiler_get("/stac/tilejson.json", params=params)
 
-    base = (public_api_url or settings.PUBLIC_API_URL).rstrip("/")
+    base = (public_api_url or public_api_base()).rstrip("/")
     tilejson["tiles"] = [
         _rewrite_stac_tile_url(url, base)
         for url in tilejson.get("tiles", [])
@@ -706,7 +707,7 @@ async def get_filtered_collection_tilejson(
         params=params,
     )
 
-    base = (public_api_url or settings.PUBLIC_API_URL).rstrip("/")
+    base = (public_api_url or public_api_base()).rstrip("/")
     # Append filter params to rewritten URLs so the proxy can forward them
     filter_qs = _build_filter_qs(item_ids=item_ids, datetime_range=datetime_range, bbox=bbox)
     tilejson["tiles"] = [

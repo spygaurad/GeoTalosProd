@@ -6,7 +6,6 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.core.exceptions import bad_request, conflict, not_found
 from app.models.annotation_set import AnnotationSet
 from app.models.map import Map
@@ -14,6 +13,7 @@ from app.models.map_annotation_set import MapAnnotationSet
 from app.models.map_layer import MapLayer
 from app.models.project import Project
 from app.schemas.map_layer import MapLayerCreate, MapLayerUpdate
+from app.core.public_url import public_api_base
 
 logger = logging.getLogger(__name__)
 
@@ -156,7 +156,7 @@ class MapLayerService:
             raise not_found("AnnotationSet")
 
         config: dict = dict(existing_config or {})
-        base_url = settings.PUBLIC_API_URL.rstrip("/")
+        base_url = public_api_base()
 
         if ann_set.raster_config:
             # Raster mask: tile URL uses the server-side colormap endpoint (no auth header required)

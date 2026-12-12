@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     # responses so browsers call the tile proxy endpoint instead of titiler directly.
     # No trailing slash. Example: https://api.example.com
     PUBLIC_API_URL: str = ""
+    # Other addresses browsers reach the API on (e.g. the public web proxy). A request that
+    # arrives on one of them gets tile URLs for that address instead of PUBLIC_API_URL.
+    PUBLIC_API_ALT_URLS: list[str] = Field(default_factory=list)
     MINIO_CORS_ALLOW_ORIGIN: str = ""
 
 

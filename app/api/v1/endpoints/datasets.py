@@ -39,6 +39,7 @@ from app.services.dataset_service import DatasetService
 from app.services import storage_service
 from app.services import titiler_service
 from app.workers.ingestion.rasterio_utils import extract_unique_values
+from app.core.public_url import public_api_base
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
 
@@ -361,7 +362,6 @@ async def _build_item_tile_config(
     stac_item_id: str | None = None,
 ) -> DatasetItemTileConfig:
     """Shared logic for both tile-config endpoint variants."""
-    from app.config import settings as _settings  # noqa: PLC0415
 
     # Verify dataset ownership
     service = DatasetService(db)
@@ -383,7 +383,7 @@ async def _build_item_tile_config(
     if item is None:
         raise HTTPException(status_code=404, detail="Dataset item not found")
 
-    base = _settings.PUBLIC_API_URL.rstrip("/")
+    base = public_api_base()
     tile_url_template = (
         f"{base}/api/v1/tiles/collections/{item.stac_collection_id}"
         f"/items/{item.stac_item_id}/{{z}}/{{x}}/{{y}}.png"

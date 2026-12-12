@@ -54,6 +54,7 @@ from app.services.annotation_set_service import AnnotationSetService
 from app.services.conversion.csv_geojson import csv_to_feature_collection, features_to_csv
 from app.services.conversion.reproject import WGS84, parse_crs, reproject_features
 from app.workers.ingestion.rasterio_utils import extract_unique_values
+from app.core.public_url import public_api_base
 
 logger = logging.getLogger(__name__)
 
@@ -620,7 +621,7 @@ async def get_raster_mask_config(
     if not cfg:
         raise HTTPException(status_code=404, detail="This annotation set has no raster config")
     tile_url_template = (
-        f"{settings.PUBLIC_API_URL.rstrip('/')}/api/v1/tiles/raster-masks/{annotation_set.id}/{{z}}/{{x}}/{{y}}.png"
+        f"{public_api_base()}/api/v1/tiles/raster-masks/{annotation_set.id}/{{z}}/{{x}}/{{y}}.png"
     )
     return RasterMaskConfigRead(
         annotation_set_id=annotation_set.id,
@@ -697,7 +698,7 @@ async def configure_raster_mask_for_annotation_set(
         organization_id=str(org_id), entity="annotation_set", entity_id=str(set_id), session=db,
     )
     tile_url_template = (
-        f"{settings.PUBLIC_API_URL.rstrip('/')}/api/v1/tiles/raster-masks/{annotation_set.id}/{{z}}/{{x}}/{{y}}.png"
+        f"{public_api_base()}/api/v1/tiles/raster-masks/{annotation_set.id}/{{z}}/{{x}}/{{y}}.png"
     )
     return RasterMaskConfigRead(
         annotation_set_id=annotation_set.id,

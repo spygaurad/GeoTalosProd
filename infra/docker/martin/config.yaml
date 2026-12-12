@@ -49,13 +49,8 @@ postgres:
       geometry_column: geometry
       geometry_type: Polygon
 
-    # Static vector features (roads, buildings, boundaries)
-    feature_layers:
-      schema: public
-      table: feature_layers
-      srid: 4326
-      geometry_column: geometry
-      geometry_type: Geometry
+    # feature_layers is NOT a table source: it holds organization uploads and martin_reader
+    # bypasses RLS. It is served only through feature_layer_mvt() behind the API (migration 077).
 
   # Function sources — parameterised SQL functions returning ST_AsMVT bytes.
   functions:
@@ -66,16 +61,22 @@ postgres:
       schema: public
       function: annotation_set_mvt
 
+    # Vector layers uploaded by an organization (feature_layers). The FastAPI proxy passes
+    # org_id and layer after authenticating the caller (migration 077).
+    feature_layer_mvt:
+      schema: public
+      function: feature_layer_mvt
+
     # Public reference layer served live from PostGIS (migration 074). Small layers
-    # only; large ones are PMTiles below. Only names in REFERENCE_LAYERS
-    # (app/api/v1/endpoints/reference_layers.py) are exposed by the API.
+    # only; large ones are PMTiles below. Only layers in
+    # scripts/reference_layers/catalog_seed.yaml are exposed by the API.
     ramsar:
       schema: reference
       function: ramsar_mvt
 
 # Large public reference layers: PMTiles files in the MinIO reference-tiles bucket
-# (scripts/reference_layers/). The source name is the Martin id used in REFERENCE_LAYERS
-# (app/api/v1/endpoints/reference_layers.py). Martin reads them as the read-only MinIO
+# (scripts/reference_layers/). The source name is the layer name in
+# scripts/reference_layers/catalog_seed.yaml. Martin reads them as the read-only MinIO
 # user created by minio-setup; the password comes from the environment.
 pmtiles:
   allow_http: true
@@ -89,6 +90,15 @@ pmtiles:
     raisg_protected_areas: s3://reference-tiles/raisg_protected_areas.pmtiles
     raisg_mining: s3://reference-tiles/raisg_mining.pmtiles
     gfw_mining: s3://reference-tiles/gfw_mining.pmtiles
+    # Heatmap point tilesets (one point per mining polygon), see recipes/common.py density()
+    raisg_mining_density: s3://reference-tiles/raisg_mining_density.pmtiles
+    gfw_mining_density: s3://reference-tiles/gfw_mining_density.pmtiles
     gfw_logging: s3://reference-tiles/gfw_logging.pmtiles
     hydrorivers: s3://reference-tiles/hydrorivers.pmtiles
     mrds: s3://reference-tiles/mrds.pmtiles
+    osm_roads: s3://reference-tiles/osm_roads.pmtiles
+    gadm: s3://reference-tiles/gadm.pmtiles
+    population: s3://reference-tiles/population.pmtiles
+    population_density: s3://reference-tiles/population_density.pmtiles
+    species: s3://reference-tiles/species.pmtiles
+    species_density: s3://reference-tiles/species_density.pmtiles

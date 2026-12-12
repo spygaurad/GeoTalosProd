@@ -53,6 +53,9 @@ svix = "^1.37"
 python-jose = { extras = ["cryptography"], version = "^3.3" }
 pgvector = "^0.5.0"
 
+# Reference layer manifest
+pyyaml = "^6.0"
+
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3"
 pytest-asyncio = "^0.24"

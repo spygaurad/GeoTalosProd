@@ -943,21 +943,6 @@ def ingest_dataset(self, job_id: str, dataset_id: str, s3_key: str, filename: st
             raise self.retry(exc=exc)
 
 
-@celery_app.task(ignore_result=True)
-def refresh_annotation_statistics():
-    """Refresh the annotation_statistics materialized view.
-
-    Scheduled hourly by Celery beat and also called after bulk annotation ops.
-    Routed to the 'default' queue via beat_schedule options.
-    """
-    with WorkerSession() as session:
-        session.execute(
-            text("REFRESH MATERIALIZED VIEW CONCURRENTLY annotation_statistics")
-        )
-        session.commit()
-    logger.info("annotation_statistics materialized view refreshed")
-
-
 # ── Stale Job Cleanup ────────────────────────────────────────────────────────
 
 # Default threshold: jobs pending/queued for more than 24 hours are stale
@@ -982,7 +967,6 @@ def cleanup_stale_pending_jobs():
 
     Scheduled hourly by Celery beat. Safe to run multiple times.
     """
-    from sqlalchemy import select as sync_select
 
     threshold_hours = STALE_JOB_THRESHOLD_HOURS
 

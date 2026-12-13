@@ -97,6 +97,7 @@ class AnnotationSet(Base):
     )
     collection_links: Mapped[list["AnnotationSetCollectionItem"]] = relationship(
         "AnnotationSetCollectionItem",
+        back_populates="annotation_set",
         cascade="all, delete-orphan",
     )
     annotations: Mapped[list["Annotation"]] = relationship(

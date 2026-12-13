@@ -1,3 +1,4 @@
+import asyncio
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -282,7 +283,7 @@ async def prepare_map_aoi_timeline(
         render_config=aoi.render_config,
         dataset_item_ids=[item.id for item in items],
     )
-    AOITimelineService.store_manifest(key, payload)
+    await asyncio.to_thread(AOITimelineService.store_manifest, key, payload)
     return MapAOITimelineManifestRead(
         aoi_id=aoi.id,
         manifest_key=key,

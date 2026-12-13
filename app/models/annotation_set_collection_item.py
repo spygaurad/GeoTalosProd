@@ -35,5 +35,5 @@ class AnnotationSetCollectionItem(Base):
         "AnnotationSetCollection",
         back_populates="annotation_set_links",
     )
-    annotation_set: Mapped["AnnotationSet"] = relationship("AnnotationSet")
+    annotation_set: Mapped["AnnotationSet"] = relationship("AnnotationSet", back_populates="collection_links")
     linker: Mapped["User | None"] = relationship("User", foreign_keys=[linked_by])

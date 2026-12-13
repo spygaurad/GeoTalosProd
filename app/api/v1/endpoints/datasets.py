@@ -210,8 +210,8 @@ async def purge_dataset(
     row in place and the purge can simply be run again.
     """
     from sqlalchemy import delete as sa_delete, text as sa_text  # noqa: PLC0415
-    from sqlalchemy import create_engine  # noqa: PLC0415
 
+    from app.db.stac_session import AsyncSTACIngestSession  # noqa: PLC0415
     from app.models.dataset import Dataset  # noqa: PLC0415
 
     dataset = await db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.organization_id == org_id))
@@ -220,22 +220,18 @@ async def purge_dataset(
     collection_id = dataset.stac_collection_id
     name = dataset.name
 
-    def drop_stac_and_files() -> int:
-        if collection_id and settings.STAC_SYNC_DATABASE_URL:
-            engine = create_engine(settings.STAC_SYNC_DATABASE_URL)
-            try:
-                with engine.begin() as conn:
-                    # pgSTAC removes the collection's items along with it.
-                    conn.execute(sa_text("SELECT pgstac.delete_collection(:c)"), {"c": collection_id})
-            except Exception as exc:  # noqa: BLE001
-                # A collection that was never written (or is already gone) is not an error.
-                if "not found" not in str(exc).lower() and "does not exist" not in str(exc).lower():
-                    raise
-            finally:
-                engine.dispose()
-        return storage_service.delete_objects_by_prefix(org_id, f"datasets/{dataset_id}/")
-
-    files = await asyncio.to_thread(drop_stac_and_files)
+    if collection_id and settings.STAC_DATABASE_URL:
+        try:
+            async with AsyncSTACIngestSession() as stac, stac.begin():
+                # pgSTAC removes the collection's items along with it.
+                await stac.execute(sa_text("SELECT pgstac.delete_collection(:c)"), {"c": collection_id})
+        except Exception as exc:  # noqa: BLE001
+            # A collection that was never written (or is already gone) is not an error.
+            if "not found" not in str(exc).lower() and "does not exist" not in str(exc).lower():
+                raise
+    files = await asyncio.to_thread(
+        storage_service.delete_objects_by_prefix, org_id, f"datasets/{dataset_id}/"
+    )
     await db.execute(sa_delete(Dataset).where(Dataset.id == dataset_id, Dataset.organization_id == org_id))
     await db.commit()
     await log_audit_event(

@@ -18,6 +18,7 @@ titiler rendering options (``assets``, ``colormap``, ``rescale``, etc.).
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import Any
 from urllib.parse import quote
@@ -26,7 +27,7 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_session, require_org_role
@@ -37,7 +38,7 @@ from app.models.dataset_item import DatasetItem
 from app.models.user import User
 from app.schemas.tile import MultiDatasetTileRequest, MultiItemTileRequest
 from app.services import titiler_service
-from app.services.tile_proxy import forward_tile
+from app.services.tile_proxy import cached_raster_tile
 
 router = APIRouter(prefix="/tiles", tags=["tiles"])
 
@@ -90,13 +91,68 @@ def _get_proxy_client() -> httpx.AsyncClient:
     return _titiler_proxy_client
 
 
+async def _require_org_collections(db: AsyncSession, org_id: UUID, collection_ids: set[str]) -> None:
+    """404 unless every collection belongs to a live dataset of the caller's org."""
+    if not collection_ids:
+        raise HTTPException(status_code=404, detail="Tile not found")
+    owned = await db.scalar(
+        select(func.count(func.distinct(Dataset.stac_collection_id))).where(
+            Dataset.stac_collection_id.in_(collection_ids),
+            Dataset.organization_id == org_id,
+            Dataset.deleted_at.is_(None),
+        )
+    )
+    if owned != len(collection_ids):
+        raise HTTPException(status_code=404, detail="Tile not found")
+
+
+# pgSTAC search ids are hashes of the search, so the collections behind one never change.
+_SEARCH_ID = re.compile(r"^[0-9a-f]{32}$")
+_SEARCH_COLLECTIONS_MAX = 2048
+_search_collections_cache: dict[str, set[str]] = {}
+
+
+async def _search_collections(searchid: str) -> set[str]:
+    """Collections a registered titiler search covers (empty when it names none)."""
+    if not _SEARCH_ID.match(searchid):
+        raise HTTPException(status_code=404, detail="Tile not found")
+    cached = _search_collections_cache.get(searchid)
+    if cached is not None:
+        return cached
+    try:
+        resp = await _get_proxy_client().get(f"/searches/{searchid}/info")
+    except httpx.RequestError as exc:
+        raise HTTPException(status_code=502, detail="Tile service unavailable") from exc
+    if resp.status_code == 404:
+        raise HTTPException(status_code=404, detail="Tile not found")
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=502, detail="Tile service error")
+    collections = set(resp.json().get("search", {}).get("search", {}).get("collections") or [])
+    if len(_search_collections_cache) >= _SEARCH_COLLECTIONS_MAX:
+        _search_collections_cache.clear()
+    _search_collections_cache[searchid] = collections
+    return collections
+
+
+def _tile_cache(request: Request):
+    return getattr(request.app.state, "tile_cache", None)
+
+
 async def _proxy_tile(
-    titiler_path: str, query_string: str, *, cache_seconds: int | None = None,
+    titiler_path: str,
+    query_string: str,
+    *,
+    cache_seconds: int | None = None,
+    cache: Any = None,
+    cache_ttl: int | None = None,
 ) -> Response:
     """Forward a tile request to titiler and stream the response back.
 
     ``cache_seconds`` adds a private browser cache lifetime when titiler sent none
     (titiler sets no Cache-Control on tiles, so every pan/zoom re-fetched them).
+    ``cache`` (the Redis tile cache) keeps rendered tiles for ``cache_ttl`` seconds
+    so a tile is rendered once for every user, not once per browser; the caller
+    must check access first.
     
     Automatically adds `assets=data` if no assets/expression is specified,
     as titiler-pgstac requires this parameter for STAC item tiles.
@@ -112,9 +168,11 @@ async def _proxy_tile(
         # No query string - add default assets
         url = f"{titiler_path}?assets=data"
 
-    response = await forward_tile(
+    response = await cached_raster_tile(
+        cache if cache_ttl else None,
         _get_proxy_client(),
         url,
+        ttl=cache_ttl or 0,
         default_content_type="image/png",
     )
     if cache_seconds and response.status_code == 200 and "cache-control" not in response.headers:
@@ -133,13 +191,16 @@ async def proxy_collection_tile(
     y: int,
     fmt: str,
     request: Request,
-    _org_id: Any = Depends(require_org_role("org:viewer")),
+    org_id: UUID = Depends(require_org_role("org:viewer")),
     _current_user: User = Depends(get_current_user),
-    _db: Any = Depends(get_session),
+    db: AsyncSession = Depends(get_session),
 ) -> Response:
-    """Stream a collection-level tile from titiler."""
+    """Stream a collection-level tile from titiler, for collections of the caller's org."""
+    await _require_org_collections(db, org_id, {collection_id})
     titiler_path = f"/collections/{collection_id}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.{fmt}"
-    return await _proxy_tile(titiler_path, str(request.query_params))
+    return await _proxy_tile(
+        titiler_path, str(request.query_params),
+        cache=_tile_cache(request), cache_ttl=settings.RASTER_MOSAIC_TILE_CACHE_TTL_SECONDS)
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +239,10 @@ async def proxy_item_tile(
     titiler_path = f"/collections/{collection_id}/items/{item_id}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.{fmt}"
     # Items are immutable uploads and every render option is part of the URL, so the
     # browser may reuse a tile for an hour (private: the endpoint needs auth).
-    return await _proxy_tile(titiler_path, str(request.query_params), cache_seconds=3600)
+    return await _proxy_tile(
+        titiler_path, str(request.query_params), cache_seconds=3600,
+        cache=_tile_cache(request), cache_ttl=settings.RASTER_TILE_CACHE_TTL_SECONDS,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -244,7 +308,11 @@ async def proxy_raster_mask_tile(
     if req_qs:
         qs = f"{qs}&{req_qs}"
 
-    return await _proxy_tile(titiler_path, qs)
+    # The colormap and band are in the query, so a changed config gets new cache keys.
+    return await _proxy_tile(
+        titiler_path, qs,
+        cache=_tile_cache(request), cache_ttl=settings.RASTER_TILE_CACHE_TTL_SECONDS,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -259,17 +327,21 @@ async def proxy_mosaic_tile(
     y: int,
     fmt: str,
     request: Request,
-    _org_id: Any = Depends(require_org_role("org:viewer")),
+    org_id: UUID = Depends(require_org_role("org:viewer")),
     _current_user: User = Depends(get_current_user),
-    _db: Any = Depends(get_session),
+    db: AsyncSession = Depends(get_session),
 ) -> Response:
     """Stream a mosaic tile from titiler.
 
-    The ``searchid`` is an opaque value returned by the tilejson endpoints.
-    All query parameters (assets, colormap, rescale, etc.) are forwarded as-is.
+    The ``searchid`` is returned by the tilejson endpoints; every collection the
+    search covers must belong to the caller's org. All query parameters (assets,
+    colormap, rescale, etc.) are forwarded as-is.
     """
+    await _require_org_collections(db, org_id, await _search_collections(searchid))
     titiler_path = f"/searches/{searchid}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.{fmt}"
-    return await _proxy_tile(titiler_path, str(request.query_params))
+    return await _proxy_tile(
+        titiler_path, str(request.query_params),
+        cache=_tile_cache(request), cache_ttl=settings.RASTER_MOSAIC_TILE_CACHE_TTL_SECONDS)
 
 
 # ---------------------------------------------------------------------------
@@ -410,26 +482,3 @@ async def get_multi_item_tilejson(
         "searchid": searchid,
         "item_ids": [str(iid) for iid in payload.item_ids],
     }
-
-
-# ---------------------------------------------------------------------------
-# Legacy: STAC tile proxy (kept for backward compatibility)
-# ---------------------------------------------------------------------------
-
-@router.get("/stac/{z}/{x}/{y}.{fmt}")
-async def proxy_stac_tile(
-    z: int,
-    x: int,
-    y: int,
-    fmt: str,
-    request: Request,
-    _org_id: Any = Depends(require_org_role("org:viewer")),
-    _current_user: User = Depends(get_current_user),
-    _db: Any = Depends(get_session),
-) -> Response:
-    """Stream a single-item STAC tile from titiler (legacy endpoint).
-
-    Prefer ``/tiles/collections/{cid}/items/{iid}/...`` instead.
-    """
-    titiler_path = f"/stac/{z}/{x}/{y}.{fmt}"
-    return await _proxy_tile(titiler_path, str(request.query_params))

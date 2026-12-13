@@ -359,9 +359,11 @@ services:
       com.awakeforest.service: redis
       com.awakeforest.role: broker
 
-  # Annotation vector-tile cache. Separate from `redis` so evicting tile bytes
-  # can never evict Celery queue/result or event data. Keys are versioned
-  # (tile:{org}:{set}:{tile_version}:{z}:{x}:{y}); old versions age out via LRU.
+  # Tile cache: annotation vector tiles and titiler raster tiles. Separate from
+  # `redis` so evicting tile bytes can never evict Celery queue/result or event
+  # data. Keys are versioned
+  # (tilez:{org}:{set}:{tile_version}:{z}:{x}:{y}, rtile:{hash of the titiler URL});
+  # old versions age out via LRU, so the limit sets how many tiles stay warm.
   # No persistence and no host port: only the API reaches it.
   redis-tiles:
     image: redis:7.2-alpine
@@ -371,7 +373,7 @@ services:
       redis-server
       --save ""
       --appendonly no
-      --maxmemory ${TILE_CACHE_MAXMEM:-256mb}
+      --maxmemory ${TILE_CACHE_MAXMEM:-1gb}
       --maxmemory-policy allkeys-lru
       --requirepass ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
     healthcheck:
@@ -406,6 +408,9 @@ services:
     ports:
       - "${MINIO_API_PORT:-9000}:9000"     # S3 API
       - "${MINIO_CONSOLE_PORT:-9001}:9001" # Web console
+      # S3 API again on a port the public web proxy may reach (presigned uploads).
+      # Set MINIO_PROXY_PORT to an unused port where the proxy is not used.
+      - "${MINIO_PROXY_PORT:-8011}:9000"
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live"]
       interval: 15s

@@ -1,7 +1,7 @@
 """Debug script: check titiler rendering metadata for datasets.
 
 Run inside the API container:
-  docker compose exec -T api python3 /app/check_titiler.py
+  docker compose exec -T api python3 /app/scripts/check_titiler.py
 """
 import asyncio
 import httpx

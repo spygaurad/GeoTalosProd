@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
 from app.config import settings
+from app.core import public_url
 from app.core.logging import configure_logging
 from app.middleware.clerk_auth import ClerkAuthMiddleware
 from app.models.organization_member import OrganizationMember
@@ -130,6 +131,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+
+@app.middleware("http")
+async def public_base_url_middleware(request: Request, call_next):
+    # Tile URLs in responses use the address this browser reached the API on (see
+    # app/core/public_url.py). The public proxy keeps the Host header and sets X-Forwarded-Proto.
+    scheme = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
+    token = public_url.set_from_request(scheme, request.headers.get("host"))
+    try:
+        return await call_next(request)
+    finally:
+        public_url.reset(token)
 
 
 @app.middleware("http")

@@ -2,13 +2,13 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.schemas.common import ORMModel, PaginatedResponse
 from app.schemas.dataset import DatasetRead
 from app.schemas.dataset_item import DatasetItemRead
 from app.schemas.annotation_set import AnnotationSetRead
-from app.schemas.job import InferenceJobCreate, JobRead
+from app.schemas.job import InferenceJobCreate, JobRead, check_aoi_bbox
 from app.schemas.map_layer import MapLayerRead
 
 
@@ -71,7 +71,7 @@ class MapAOIResourcesRead(ORMModel):
 
 class MapInferenceCreate(ORMModel):
     dataset_item_ids: list[UUID] = Field(min_length=1)
-    aoi_bbox: list[float] | None = None
+    aoi_bbox: list[float] | None = Field(default=None, min_length=4, max_length=4)
     prompt_payload: dict[str, Any] | None = None
     project_id: UUID | None = None
     mount_on_map: bool = False
@@ -79,6 +79,11 @@ class MapInferenceCreate(ORMModel):
     stride_px: int | None = Field(default=None, ge=32, le=4096)
     max_patches_per_item: int | None = Field(default=None, ge=1, le=4096)
     model_id: UUID
+
+    @model_validator(mode="after")
+    def validate_aoi_bbox(self):
+        check_aoi_bbox(self.aoi_bbox)
+        return self
 
     def to_inference_job(self, *, map_id: UUID) -> InferenceJobCreate:
         return InferenceJobCreate(

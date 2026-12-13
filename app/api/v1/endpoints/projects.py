@@ -11,7 +11,7 @@ from app.models.dataset import Dataset
 from app.models.map import Map
 from app.models.map_layer import MapLayer
 from app.models.user import User
-from app.schemas.dataset import DatasetListResponse, DatasetRead
+from app.schemas.dataset import DatasetListResponse
 from app.schemas.project import ProjectCreate, ProjectListResponse, ProjectRead, ProjectUpdate
 from app.services.project_service import ProjectService
 

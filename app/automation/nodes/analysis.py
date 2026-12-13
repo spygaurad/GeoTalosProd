@@ -94,7 +94,6 @@ def execute_area_calculation(session, config, input_data, **kwargs):
     color="#0EA5E9",
 )
 def execute_timeseries_analysis(session, config, input_data, **kwargs):
-    from app.models.annotation import Annotation
 
     aset = input_data.get("annotation_set", {})
     aset_id = aset.get("id")
@@ -528,7 +527,6 @@ def execute_change_detection(session, config, input_data, **kwargs):
         ).all()
 
         # Insert changed annotations into output set
-        from geoalchemy2 import WKTElement
 
         change_count = 0
         for row in rows:

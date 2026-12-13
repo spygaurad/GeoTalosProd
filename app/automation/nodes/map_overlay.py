@@ -190,7 +190,6 @@ def execute_export_annotations(session, config, input_data, **kwargs):
     import tempfile
     import os
     from sqlalchemy import select, func
-    from geoalchemy2.shape import to_shape
     from app.models.annotation import Annotation
     from app.models.annotation_class import AnnotationClass
     from app.services import storage_service

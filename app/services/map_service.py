@@ -10,7 +10,6 @@ from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import conflict, not_found
 from app.models.map import Map
-from app.models.map_layer import MapLayer
 from app.models.project import Project
 from app.schemas.map import MapCreate, MapUpdate
 

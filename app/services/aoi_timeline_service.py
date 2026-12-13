@@ -18,7 +18,10 @@ _manifest_client: Redis | None = None
 def _redis_client() -> Redis:
     global _manifest_client
     if _manifest_client is None:
-        _manifest_client = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+        # Short timeouts: the manifest is a convenience, a stalled Redis must not hold up requests.
+        _manifest_client = Redis.from_url(
+            settings.REDIS_URL, decode_responses=True, socket_timeout=1, socket_connect_timeout=1
+        )
     return _manifest_client
 
 

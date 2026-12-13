@@ -10,7 +10,6 @@ from app.api.v1.endpoints.jobs import _create_inference_job
 from app.config import settings
 from app.core.audit import log_audit_event
 from app.core.deps import limit_param, offset_param
-from app.models.annotation import Annotation
 from app.models.annotation_set import AnnotationSet
 from app.models.dataset import Dataset
 from app.models.dataset_item import DatasetItem

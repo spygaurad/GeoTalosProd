@@ -158,7 +158,7 @@ def run():
         m = ok(resp)
         assert "layers" in m, "MapRead must include 'layers' key"
         assert m["layers"] == []
-        print(f"  ✓  layers key present, value=[]")
+        print("  ✓  layers key present, value=[]")
 
         # ── 3. Add dataset-A layer ────────────────────────────────────────────
         section("3. Add dataset-A layer  (source_type=dataset)")
@@ -217,7 +217,7 @@ def run():
         items = layers_list["items"]
         assert items[0]["id"] == str(LAYER_B_ID), "B should be first (z=0)"
         assert items[1]["id"] == str(LAYER_A_ID), "A should be second (z=1)"
-        print(f"  ✓  Layer order correct: B(z=0) → A(z=1)")
+        print("  ✓  Layer order correct: B(z=0) → A(z=1)")
 
         # ── 7. 8-second auto-save ─────────────────────────────────────────────
         section("7. Simulate 8-second auto-save  (PATCH /maps/{id})")
@@ -279,7 +279,7 @@ def run():
         })
         patched = ok(resp)
         assert patched["visible"] == True
-        print(f"  ✓  Layer B visible=True restored via single-layer PATCH")
+        print("  ✓  Layer B visible=True restored via single-layer PATCH")
 
         # ── 10. Delete layer A ────────────────────────────────────────────────
         section("10. DELETE /maps/{id}/layers/{layer_a_id}")

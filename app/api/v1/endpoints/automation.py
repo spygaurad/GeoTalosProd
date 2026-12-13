@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import Response
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_session, require_org_role
@@ -727,7 +727,6 @@ async def retry_run(
     db: AsyncSession = Depends(get_session),
     user: User = Depends(get_current_user),
 ):
-    from app.automation.engine import get_root_node_ids
     from app.schemas.automation import ReactFlowGraph
 
     original_run = await _get_run(db, run_id, org_id)
@@ -818,7 +817,6 @@ async def retry_run(
     )
     new_steps_map = {s.node_id: s for s in new_steps_result.scalars().all()}
 
-    root_ids = get_root_node_ids(graph)
     for node_id in needs_dispatch:
         # Check if all upstream are completed (either from copy or root)
         upstream = get_upstream_edges(graph, node_id)

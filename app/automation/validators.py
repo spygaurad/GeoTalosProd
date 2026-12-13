@@ -2,7 +2,6 @@
 Config validators for specific node types.
 Called during graph validation to check node-specific config requirements.
 """
-from uuid import UUID
 
 
 def validate_config(node_type: str, config: dict) -> list[str]:

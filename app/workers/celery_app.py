@@ -56,11 +56,6 @@ celery_app.conf.update(
     },
     # Beat schedule
     beat_schedule={
-        "refresh-annotation-statistics-hourly": {
-            "task": "app.workers.ingestion.tasks.refresh_annotation_statistics",
-            "schedule": crontab(minute=0),  # every hour at :00
-            "options": {"queue": "default"},
-        },
         "cleanup-stale-pending-jobs-hourly": {
             "task": "app.workers.ingestion.tasks.cleanup_stale_pending_jobs",
             "schedule": crontab(minute=30),  # every hour at :30

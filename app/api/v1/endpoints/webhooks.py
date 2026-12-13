@@ -1,8 +1,8 @@
 """Clerk webhook receiver.
 
-Secured by X-Internal-Key header (not a Clerk JWT). This endpoint is NOT on
-the public internet — the Next.js frontend verifies the Svix signature and
-relays the event here over the internal network.
+Secured by X-Internal-Key header (not a Clerk JWT). The Next.js frontend verifies
+the Svix signature and relays the event here over the internal network. Public
+proxies should not route this path, but the key is what protects it.
 
 Handled events:
   user.created / user.updated / user.deleted
@@ -12,6 +12,7 @@ Handled events:
 All handlers are idempotent — safe to receive the same event more than once.
 """
 
+import hmac
 import re
 import uuid
 from typing import Any
@@ -32,7 +33,8 @@ router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 # ── Auth helper ───────────────────────────────────────────────────────────────
 
 def _verify_internal_key(x_internal_key: str | None) -> None:
-    if not x_internal_key or x_internal_key != settings.INTERNAL_API_KEY:
+    expected = settings.INTERNAL_API_KEY
+    if not expected or not x_internal_key or not hmac.compare_digest(x_internal_key, expected):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 

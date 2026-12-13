@@ -56,6 +56,17 @@ class ReprojectRasterJobCreate(ORMModel):
     project_id: UUID | None = None
 
 
+def check_aoi_bbox(bbox: list[float] | None) -> None:
+    """Raise ValueError unless ``bbox`` is None or a valid EPSG:4326 [minx, miny, maxx, maxy]."""
+    if bbox is None:
+        return
+    minx, miny, maxx, maxy = bbox
+    if minx >= maxx or miny >= maxy:
+        raise ValueError("aoi_bbox must be [minx, miny, maxx, maxy] with min < max")
+    if minx < -180 or maxx > 180 or miny < -90 or maxy > 90:
+        raise ValueError("aoi_bbox must be within EPSG:4326 bounds")
+
+
 class InferenceJobCreate(ORMModel):
     """Payload for ``POST /jobs/inference`` — model-agnostic batch inference."""
 
@@ -96,13 +107,7 @@ class InferenceJobCreate(ORMModel):
 
     @model_validator(mode="after")
     def validate_aoi_bbox(self):
-        if self.aoi_bbox is None:
-            return self
-        minx, miny, maxx, maxy = self.aoi_bbox
-        if minx >= maxx or miny >= maxy:
-            raise ValueError("aoi_bbox must be [minx, miny, maxx, maxy] with min < max")
-        if minx < -180 or maxx > 180 or miny < -90 or maxy > 90:
-            raise ValueError("aoi_bbox must be within EPSG:4326 bounds")
+        check_aoi_bbox(self.aoi_bbox)
         return self
 
 

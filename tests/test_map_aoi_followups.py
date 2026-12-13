@@ -3,7 +3,6 @@ from uuid import uuid4
 
 from app.automation.nodes.data_source import (
     execute_load_saved_map_aoi_timeline,
-    execute_select_saved_map_aoi,
 )
 from app.services.aoi_timeline_service import AOITimelineService
 
@@ -55,35 +54,6 @@ def test_aoi_timeline_manifest_payload_contains_frames():
     assert payload["aoi_id"] == str(aoi_id)
     assert payload["frame_count"] == 1
     assert payload["frames"][0]["dataset_item_id"] == str(item_id)
-
-
-def test_select_saved_map_aoi_returns_saved_selection():
-    from app.models.map_aoi import MapAOI
-
-    map_id = uuid4()
-    aoi_id = uuid4()
-    session = _FakeSession(
-        objects={
-            (MapAOI, aoi_id): SimpleNamespace(
-                id=aoi_id,
-                map_id=map_id,
-                deleted_at=None,
-                bbox_4326=[0.0, 0.0, 1.0, 1.0],
-                geometry=None,
-                selection_config={"dataset_ids": [str(uuid4())], "dataset_item_ids": []},
-                render_config={"rescale": "0,255"},
-                temporal_config={"speed": 2},
-                analysis_config={"mode": "temporal"},
-            )
-        }
-    )
-    result = execute_select_saved_map_aoi(
-        session,
-        {"map_id": str(map_id), "aoi_id": str(aoi_id)},
-        {},
-    )
-    assert result["selection"]["aoi_id"] == str(aoi_id)
-    assert result["selection"]["render_config"]["rescale"] == "0,255"
 
 
 def test_load_saved_map_aoi_timeline_returns_sorted_items():

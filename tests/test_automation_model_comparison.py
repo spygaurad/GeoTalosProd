@@ -37,34 +37,34 @@ class _SessionStub:
 def test_resolve_step_inputs_collects_multiple_values():
     graph = ReactFlowGraph(
         nodes=[
-            ReactFlowNode(id="a", type="source", position={"x": 0, "y": 0}, data={"type": "select_model"}),
-            ReactFlowNode(id="b", type="source", position={"x": 0, "y": 0}, data={"type": "select_model"}),
+            ReactFlowNode(id="a", type="source", position={"x": 0, "y": 0}, data={"type": "select_annotation_set"}),
+            ReactFlowNode(id="b", type="source", position={"x": 0, "y": 0}, data={"type": "select_annotation_set"}),
             ReactFlowNode(id="c", type="target", position={"x": 0, "y": 0}, data={"type": "aggregate_model_runs"}),
         ],
         edges=[
-            ReactFlowEdge(id="e1", source="a", sourceHandle="model", target="c", targetHandle="predictions"),
-            ReactFlowEdge(id="e2", source="b", sourceHandle="model", target="c", targetHandle="predictions"),
+            ReactFlowEdge(id="e1", source="a", sourceHandle="annotation_set", target="c", targetHandle="annotation_sets"),
+            ReactFlowEdge(id="e2", source="b", sourceHandle="annotation_set", target="c", targetHandle="annotation_sets"),
         ],
     )
     completed_steps = {
-        "a": SimpleNamespace(output_data={"model": {"id": "m1"}}),
-        "b": SimpleNamespace(output_data={"model": {"id": "m2"}}),
+        "a": SimpleNamespace(output_data={"annotation_set": {"id": "s1"}}),
+        "b": SimpleNamespace(output_data={"annotation_set": {"id": "s2"}}),
     }
 
     inputs = resolve_step_inputs(graph, "c", completed_steps)
-    assert inputs == {"predictions": [{"id": "m1"}, {"id": "m2"}]}
+    assert inputs == {"annotation_sets": [{"id": "s1"}, {"id": "s2"}]}
 
 
 def test_validate_graph_rejects_multiple_edges_on_single_input():
     graph = ReactFlowGraph(
         nodes=[
-            ReactFlowNode(id="a", type="source", position={"x": 0, "y": 0}, data={"type": "select_model"}),
-            ReactFlowNode(id="b", type="source", position={"x": 0, "y": 0}, data={"type": "select_model"}),
+            ReactFlowNode(id="a", type="source", position={"x": 0, "y": 0}, data={"type": "select_data_source"}),
+            ReactFlowNode(id="b", type="source", position={"x": 0, "y": 0}, data={"type": "select_data_source"}),
             ReactFlowNode(id="c", type="target", position={"x": 0, "y": 0}, data={"type": "run_inference"}),
         ],
         edges=[
-            ReactFlowEdge(id="e1", source="a", sourceHandle="model", target="c", targetHandle="model"),
-            ReactFlowEdge(id="e2", source="b", sourceHandle="model", target="c", targetHandle="model"),
+            ReactFlowEdge(id="e1", source="a", sourceHandle="items", target="c", targetHandle="items"),
+            ReactFlowEdge(id="e2", source="b", sourceHandle="items", target="c", targetHandle="items"),
         ],
     )
 
@@ -93,7 +93,7 @@ def test_aggregate_model_runs_returns_single_summary():
         session,
         {},
         {
-            "predictions": [
+            "annotation_sets": [
                 {"job_id": first_job_id, "annotation_set_ids": ["s1"], "processed_items": 2, "failed_items": 0},
                 {"job_id": second_job_id, "annotation_set_ids": ["s2", "s3"], "processed_items": 2, "failed_items": 1},
             ]
@@ -152,7 +152,7 @@ def test_multi_model_iou_comparison_builds_pairwise_summary(monkeypatch):
         session,
         {"iou_threshold": 0.5, "match_labels": True},
         {
-            "predictions": [
+            "annotation_sets": [
                 {"job_id": first_job_id, "annotation_set_ids": [str(session._annotation_set_rows[0].id)]},
                 {"job_id": second_job_id, "annotation_set_ids": [str(session._annotation_set_rows[1].id)]},
             ]

@@ -17,6 +17,7 @@ from app.middleware.clerk_auth import ClerkAuthMiddleware
 from app.models.job import Job
 from app.models.user import User
 from app.services.dataset_service import DatasetService
+from app.workers.queues import INGESTION
 
 # ── Fixed IDs ────────────────────────────────────────────────────────────────
 
@@ -119,7 +120,7 @@ class TestInitiateUpload:
     _url = f"/api/v1/datasets/{DATASET_ID}/uploads/initiate"
 
     def test_success_single_part(self, client, mock_db, monkeypatch):
-        """50 MB file → 1 part → 1 presigned URL returned."""
+        """50 MiB file → 1 part → 1 presigned URL returned."""
         monkeypatch.setattr(DatasetService, "get_dataset", AsyncMock(return_value=MagicMock()))
 
         with (
@@ -129,15 +130,15 @@ class TestInitiateUpload:
                 return_value=(S3_KEY, UPLOAD_ID),
             ),
             patch(
-                "app.services.storage_service.generate_part_url",
-                return_value=PRESIGNED_URL,
+                "app.services.storage_service.generate_part_urls_batch",
+                side_effect=lambda _org, _key, _upload, numbers: [(n, PRESIGNED_URL) for n in numbers],
             ),
         ):
             resp = client.post(
                 self._url,
                 json={
                     "filename": "test.tif",
-                    "file_size_bytes": 50 * 1024 * 1024,  # 50 MB → 1 part
+                    "file_size_bytes": 50 * 1024 * 1024,  # 50 MiB → 1 part
                     "content_type": "image/tiff",
                 },
             )
@@ -147,13 +148,13 @@ class TestInitiateUpload:
         assert body["upload_id"] == UPLOAD_ID, f"upload_id mismatch: {body}"
         assert body["job_id"] == str(JOB_ID), f"job_id mismatch: {body}"
         assert body["s3_key"] == S3_KEY, f"s3_key mismatch: {body}"
-        assert body["part_size_bytes"] == 100 * 1024 * 1024, f"part_size_bytes mismatch: {body}"
+        assert body["part_size_bytes"] == 50 * 1024 * 1024, f"part_size_bytes mismatch: {body}"
         assert len(body["part_urls"]) == 1, f"expected 1 part_url, got: {body['part_urls']}"
         assert body["part_urls"][0]["part_number"] == 1
         assert body["part_urls"][0]["url"] == PRESIGNED_URL
 
     def test_success_multi_part_capped_at_initial_batch(self, client, mock_db, monkeypatch):
-        """1.5 GB file → 15 parts, but only first 10 returned in initiate response."""
+        """5000 MiB file → 100 parts, but only the first 50 returned in the initiate response."""
         monkeypatch.setattr(DatasetService, "get_dataset", AsyncMock(return_value=MagicMock()))
 
         with (
@@ -163,25 +164,26 @@ class TestInitiateUpload:
                 return_value=(S3_KEY, UPLOAD_ID),
             ),
             patch(
-                "app.services.storage_service.generate_part_url",
-                return_value=PRESIGNED_URL,
+                "app.services.storage_service.generate_part_urls_batch",
+                side_effect=lambda _org, _key, _upload, numbers: [(n, PRESIGNED_URL) for n in numbers],
             ),
         ):
             resp = client.post(
                 self._url,
                 json={
                     "filename": "large.tif",
-                    "file_size_bytes": 1500 * 1024 * 1024,  # 1.5 GB → 15 parts
+                    "file_size_bytes": 5000 * 1024 * 1024,  # 5000 MiB → 100 parts
                 },
             )
 
         _assert_status(resp, 200)
         body = resp.json()
-        assert len(body["part_urls"]) == 10, (
-            f"expected 10 part_urls (capped at _INITIAL_PART_BATCH), got {len(body['part_urls'])}"
+        assert body["total_parts"] == 100
+        assert len(body["part_urls"]) == 50, (
+            f"expected 50 part_urls (capped at _INITIAL_PART_BATCH), got {len(body['part_urls'])}"
         )
         part_numbers = [p["part_number"] for p in body["part_urls"]]
-        assert part_numbers == list(range(1, 11)), f"unexpected part numbers: {part_numbers}"
+        assert part_numbers == list(range(1, 51)), f"unexpected part numbers: {part_numbers}"
 
     def test_dataset_not_found_returns_404(self, client, mock_db, monkeypatch):
         monkeypatch.setattr(
@@ -206,7 +208,10 @@ class TestInitiateUpload:
                 "app.services.storage_service.initiate_upload",
                 return_value=(S3_KEY, UPLOAD_ID),
             ),
-            patch("app.services.storage_service.generate_part_url", return_value=PRESIGNED_URL),
+            patch(
+                "app.services.storage_service.generate_part_urls_batch",
+                side_effect=lambda _org, _key, _upload, numbers: [(n, PRESIGNED_URL) for n in numbers],
+            ),
         ):
             resp = client.post(
                 self._url,
@@ -238,8 +243,8 @@ class TestGetPartUrls:
         self._setup_execute(mock_db, _make_fake_job())
 
         with patch(
-            "app.services.storage_service.generate_part_url",
-            return_value=PRESIGNED_URL,
+            "app.services.storage_service.generate_part_urls_batch",
+            side_effect=lambda _org, _key, _upload, numbers: [(n, PRESIGNED_URL) for n in numbers],
         ):
             resp = client.post(self._url, json={"part_numbers": [11, 12, 13]})
 
@@ -299,7 +304,7 @@ class TestCompleteUpload:
         _assert_status(resp, 202)
         assert resp.json()["job_id"] == str(JOB_ID), f"job_id mismatch: {resp.json()}"
         mock_task.apply_async.assert_called_once_with(
-            args=[str(JOB_ID), str(DATASET_ID), S3_KEY, "test.tif"]
+            args=[str(JOB_ID), str(DATASET_ID), S3_KEY, "test.tif"], queue=INGESTION
         )
 
     def test_success_sets_job_status_to_queued(self, client, mock_db):
@@ -375,8 +380,16 @@ class TestCompleteUpload:
         _assert_status(resp, 404)
         assert "Upload job" in resp.json()["detail"], f"unexpected detail: {resp.json()}"
 
-    def test_empty_parts_rejected(self, client, mock_db):
-        """Pydantic enforces min_length=1 on parts list."""
-        resp = client.post(self._url, json={"parts": []})
+    def test_empty_parts_are_listed_server_side(self, client, mock_db):
+        """MinIO hides ETags from browsers, so an empty parts list lets the server list them."""
+        self._setup_execute(mock_db, _make_fake_job())
 
-        _assert_status(resp, 422)
+        with (
+            patch("app.services.storage_service.complete_upload") as mock_complete,
+            patch("app.workers.ingestion.tasks.ingest_dataset") as mock_task,
+        ):
+            mock_task.apply_async = MagicMock()
+            resp = client.post(self._url, json={"parts": []})
+
+        _assert_status(resp, 202)
+        mock_complete.assert_called_once_with(ORG_ID, S3_KEY, UPLOAD_ID, None)

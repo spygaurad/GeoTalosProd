@@ -331,9 +331,7 @@ def execute_stac_search(session, config, input_data, **kwargs):
 def execute_aoi_filter(session, config, input_data, **kwargs):
     """Filter dataset items that intersect the given GeoJSON geometry."""
     import json
-    from sqlalchemy import select, text, func, cast
-    from sqlalchemy.dialects.postgresql import JSONB
-    from geoalchemy2 import Geometry
+    from sqlalchemy import select, func, cast
     from app.models.dataset_item import DatasetItem
 
     items = input_data.get("items", [])

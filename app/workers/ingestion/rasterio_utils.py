@@ -637,7 +637,6 @@ def _extract_rendering_config(
     categorical class raster: a discrete value→colour colormap is built instead
     of the grayscale ramp used for single-band imagery.
     """
-    from rasterio.enums import ColorInterp
 
     band_count = src.count  # type: ignore[attr-defined]
     dtype = str(src.dtypes[0]) if src.dtypes else "uint8"  # type: ignore[attr-defined]

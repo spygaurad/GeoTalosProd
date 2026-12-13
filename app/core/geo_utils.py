@@ -8,10 +8,9 @@ Functions here handle crossing that boundary. Never pass WKBElement to a Pydanti
 schema and never write raw GeoJSON strings into a Geometry column.
 """
 
-import json
 from typing import Any
 
-from geoalchemy2.shape import from_shape, to_shape
+from geoalchemy2.shape import to_shape
 from geoalchemy2.types import WKBElement
 from shapely.geometry import box, mapping, shape
 from shapely.wkt import loads as wkt_loads

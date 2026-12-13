@@ -66,8 +66,6 @@ def execute_step(self, run_id: str, step_id: str) -> None:
         from app.models.automation import AutomationRun, AutomationRunStep
         from app.automation.registry import get_node_type
         from app.automation.engine import (
-            get_downstream_node_ids,
-            get_upstream_edges,
             resolve_step_inputs,
         )
         from app.schemas.automation import ReactFlowGraph
@@ -261,7 +259,6 @@ def resume_after_job(job_id: str, output_data: dict | None = None) -> None:
     """
     with WorkerSession() as session:
         from app.models.automation import AutomationRun, AutomationRunStep
-        from app.automation.engine import get_downstream_node_ids
         from app.schemas.automation import ReactFlowGraph
 
         step = session.query(AutomationRunStep).filter(

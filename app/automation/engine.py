@@ -13,10 +13,9 @@ from collections import defaultdict, deque
 from datetime import datetime, UTC
 from typing import Any
 
-from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.automation.registry import get_node_type, NODE_REGISTRY
+from app.automation.registry import get_node_type
 from app.models.automation import AutomationPipeline, AutomationRun, AutomationRunStep
 from app.schemas.automation import (
     GraphValidationError,

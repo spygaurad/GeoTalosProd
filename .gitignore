@@ -30,3 +30,4 @@ docs/*
 # Ignore NFS temporary network files
 .nfs*
 data/reference-tiles/
+.ruff_cache/

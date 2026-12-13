@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import Field, computed_field
+from pydantic import Field
 
 from app.schemas.common import ORMModel, PaginatedResponse
 

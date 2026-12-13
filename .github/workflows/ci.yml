@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ruff
+        run: pipx run ruff==0.8.4 check app tests alembic
+
+  test:
+    runs-on: ubuntu-latest
+    # The tests never connect to these: tests/conftest.py replaces the session, the
+    # user and the org. The engines are created at import time, so the URLs must parse.
+    env:
+      ENVIRONMENT: test
+      BACKEND_CORS_ORIGINS: '["http://localhost:3000"]'
+      APP_DATABASE_URL: postgresql+asyncpg://ci:ci@localhost:5432/ci
+      CELERY_DATABASE_URL: postgresql+psycopg2://ci:ci@localhost:5432/ci
+      STAC_DATABASE_URL: postgresql+asyncpg://ci:ci@localhost:5433/ci
+      STAC_READ_URL: postgresql+asyncpg://ci:ci@localhost:5433/ci
+      STAC_SYNC_DATABASE_URL: postgresql://ci:ci@localhost:5433/ci
+      REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Same image the api container runs, with the dev dependencies (pytest).
+      # The dependency layers are cached, so only changes to pyproject/poetry.lock rebuild them.
+      - name: Build the API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: geotalos-api:ci
+          build-args: INSTALL_DEV=true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Migrations have a single head
+        run: |
+          heads=$(docker run --rm --network none \
+            -e ENVIRONMENT -e BACKEND_CORS_ORIGINS -e APP_DATABASE_URL -e CELERY_DATABASE_URL \
+            -e STAC_DATABASE_URL -e STAC_READ_URL -e STAC_SYNC_DATABASE_URL -e REDIS_URL \
+            geotalos-api:ci alembic heads)
+          echo "$heads"
+          test "$(echo "$heads" | grep -c '(head)')" -eq 1
+
+      - name: pytest
+        run: |
+          docker run --rm --network none -v "$PWD":/app -w /app \
+            -e ENVIRONMENT -e BACKEND_CORS_ORIGINS -e APP_DATABASE_URL -e CELERY_DATABASE_URL \
+            -e STAC_DATABASE_URL -e STAC_READ_URL -e STAC_SYNC_DATABASE_URL -e REDIS_URL \
+            -e PYTHONDONTWRITEBYTECODE=1 \
+            geotalos-api:ci python -m pytest -q -p no:cacheprovider tests
